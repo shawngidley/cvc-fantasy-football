@@ -1,26 +1,27 @@
 /**
- * Read-only audit: which finalized weeks this season had a special-teams return
- * touchdown (kickoff return, punt return, blocked punt, blocked field goal) that
- * CVC's D/ST scoring missed, who started that D/ST, the point change, and whether
- * crediting it would flip any head-to-head result or weekly skin.
+ * Read-only audit: for every finalized week, each started D/ST whose STORED touchdown
+ * count (cvc_player_weekly_stat.def_td, what the week was scored on) differs from
+ * ESPN's scoring plays in either direction -- a Tank01 double count (stored 2, real 1)
+ * or a missed return (stored 0, real 1) -- with the owner, the plays, the point
+ * change, and whether correcting it would flip a head-to-head result or weekly skin.
  *
  * It changes nothing. It never writes to Supabase.
  *
  * Run from the repo root with the server's env (SUPABASE_URL, SUPABASE_SECRET_KEY)
  * on a network that can reach site.api.espn.com:
  *
- *   pnpm tsx scripts/scanReturnTouchdowns.ts
+ *   pnpm tsx scripts/scanDstTouchdowns.ts
  *
- * Optional week numbers limit the scan:  pnpm tsx scripts/scanReturnTouchdowns.ts 3 7
+ * Optional week numbers limit the scan:  pnpm tsx scripts/scanDstTouchdowns.ts 3 7
  */
 import { supabase, unwrap } from "../server/supabase";
-import { parseEspnReturnTouchdowns } from "../shared/espnReturnTouchdowns";
+import { classifyEspnScoringPlay, isDstTouchdownClass, parseEspnDstTouchdowns } from "../shared/espnDstTouchdowns";
 import { normalizeTeam } from "../server/cvcScoringShared";
 import { SKIN_THRESHOLD } from "../server/cvcSkins";
 
 const ESPN = "https://site.api.espn.com/apis/site/v2/sports/football/nfl";
 
-type Diff = { week: number; team: string; owner: string; franchiseId: string; count: number; delta: number; plays: string[] };
+type Diff = { week: number; team: string; owner: string; franchiseId: string; stored: number; espn: number; delta: number; plays: string[] };
 
 async function espnJson(url: string): Promise<any | null> {
   try {
@@ -56,13 +57,13 @@ async function main() {
 
   for (const week of weeks) {
     const snapshots = unwrap(await supabase.from("weekly_lineup_snapshot").select("franchise_id, slot_code, franchise:franchise_id(name), player:player_id(id, display_name, position, nfl_team)").eq("schedule_week_id", week.id)) ?? [];
-    const startersByTeam = new Map<string, { franchiseId: string; franchiseName: string; label: string }>();
+    const startersByTeam = new Map<string, { franchiseId: string; franchiseName: string; label: string; playerId: string }>();
     for (const row of snapshots as any[]) {
       const player = Array.isArray(row.player) ? row.player[0] : row.player;
       const franchise = Array.isArray(row.franchise) ? row.franchise[0] : row.franchise;
       const position = player?.position === "DEF" ? "DST" : player?.position;
       if (!player || position !== "DST" || String(row.slot_code ?? "").toUpperCase() === "BENCH") continue;
-      startersByTeam.set(normalizeTeam(player.nfl_team ?? ""), { franchiseId: row.franchise_id, franchiseName: franchise?.name ?? row.franchise_id, label: player.display_name });
+      startersByTeam.set(normalizeTeam(player.nfl_team ?? ""), { franchiseId: row.franchise_id, franchiseName: franchise?.name ?? row.franchise_id, label: player.display_name, playerId: player.id });
     }
     if (!startersByTeam.size) { console.log(`${week.label}: no D/ST started`); continue; }
 
@@ -76,13 +77,18 @@ async function main() {
     for (const game of games.filter(g => g.teams.some(t => startersByTeam.has(t)))) {
       const summary = await espnJson(`${ESPN}/summary?event=${game.id}`);
       if (!summary) { console.warn(`${week.label}: ESPN summary ${game.id} unavailable`); continue; }
-      for (const [espnTeam, count] of Array.from(parseEspnReturnTouchdowns(summary))) {
+      const espnCounts = parseEspnDstTouchdowns(summary);
+      if (!espnCounts) { console.warn(`${week.label}: ESPN summary ${game.id} has no scoring plays; skipped (never assumed zero)`); continue; }
+      for (const [espnTeam, espnCount] of Array.from(espnCounts)) {
         const team = normalizeTeam(espnTeam);
         const starter = startersByTeam.get(team);
-        if (!starter || !count) continue;
-        const plays = (summary.scoringPlays ?? []).filter((p: any) => String(p.team?.abbreviation ?? "").toUpperCase() === espnTeam && /return|blocked/i.test(p.type?.text ?? "") && /touchdown/i.test(p.type?.text ?? "")).map((p: any) => `${p.type?.text}: ${p.text}`);
-        const delta = count * pointsPerTd;
-        diffs.push({ week: week.week_number, team: team.toUpperCase(), owner: starter.franchiseName, franchiseId: starter.franchiseId, count, delta, plays });
+        if (!starter) continue;
+        const storedRow = unwrap(await supabase.from("cvc_player_weekly_stat").select("def_td").eq("schedule_week_id", week.id).eq("player_id", starter.playerId).maybeSingle());
+        const stored = Number(storedRow?.def_td ?? 0);
+        if (stored === espnCount) continue;
+        const plays = (summary.scoringPlays ?? []).filter((p: any) => String(p.team?.abbreviation ?? "").toUpperCase() === espnTeam && isDstTouchdownClass(classifyEspnScoringPlay(p))).map((p: any) => `${p.type?.text ?? "(no type)"}: ${p.text}`);
+        const delta = (espnCount - stored) * pointsPerTd;
+        diffs.push({ week: week.week_number, team: team.toUpperCase(), owner: starter.franchiseName, franchiseId: starter.franchiseId, stored, espn: espnCount, delta, plays });
         deltaByFranchise.set(starter.franchiseId, (deltaByFranchise.get(starter.franchiseId) ?? 0) + delta);
       }
     }
@@ -116,10 +122,10 @@ async function main() {
     }
   }
 
-  console.log("\n=== Started D/STs with an uncredited special-teams return touchdown ===");
-  if (!diffs.length) console.log("None. No finalized week is affected.");
+  console.log("\n=== Started D/STs whose stored touchdown count differs from ESPN ===");
+  if (!diffs.length) console.log("None. Every finalized week's started D/ST matches ESPN.");
   for (const d of diffs) {
-    console.log(`Week ${d.week}  ${d.team} D/ST  started by ${d.owner}: +${d.delta.toFixed(2)} (${d.count} return TD${d.count === 1 ? "" : "s"})`);
+    console.log(`Week ${d.week}  ${d.team} D/ST  started by ${d.owner}: stored ${d.stored}, ESPN ${d.espn}  (${d.delta > 0 ? "+" : ""}${d.delta.toFixed(2)} pts)`);
     for (const play of d.plays) console.log(`    ${play}`);
   }
   console.log("\n=== Results that would flip ===");

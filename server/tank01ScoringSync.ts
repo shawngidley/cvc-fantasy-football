@@ -7,7 +7,7 @@ import { promotePlannedLineupForWeek } from "./plannedLineup";
 import { mapWithConcurrencyLimit, normalizeTeam, resolveStatLine, shouldPreserveFrozenLineup, type SnapshotRow } from "./cvcScoringShared";
 import { normalizePlayerName } from "@shared/playerNameMatch";
 import { applyKickerEventsToKicking, getKickerEventsForPlayer, parseEspnKickerEvents, type KickerPlayEvent } from "@shared/espnKickerEvents";
-import { applyReturnTouchdownsToDefense, parseEspnReturnTouchdowns } from "@shared/espnReturnTouchdowns";
+import { applyDstTouchdownsToDefense, parseEspnDstTouchdowns } from "@shared/espnDstTouchdowns";
 import { listGamesForWeekForCron } from "./tank01ScheduleCache";
 import { persistWeeklyStats, refreshSeasonStatsCurrent, type WeeklyStatPlayer } from "./cvcPlayerWeeklyStats";
 
@@ -224,14 +224,15 @@ async function reconcileLineupSnapshot(seasonId: string, weekId: string, franchi
  * the game; without this, the OFFICIAL score that actually determines standings and
  * win/loss records could still finalize that same made field goal as worth 0 yards --
  * a silent discrepancy between what was shown live and what actually counted. */
-export type EspnWeekEvents = { kickerEvents: KickerPlayEvent[]; returnTouchdownsByTeam: Map<string, number> };
+export type EspnWeekEvents = { kickerEvents: KickerPlayEvent[]; dstTouchdownsByTeam: Map<string, number> };
 
 async function fetchEspnEventsForWeek(games: { gameDate?: string; home?: string; away?: string }[]): Promise<EspnWeekEvents> {
   const events: KickerPlayEvent[] = [];
-  // Special-teams return TDs per CVC team code (see @shared/espnReturnTouchdowns for
-  // why Tank01's D/ST line can't supply these). A team plays once per week, so one
-  // count per team is the whole story.
-  const returnTouchdownsByTeam = new Map<string, number>();
+  // D/ST touchdowns per CVC team code, from ESPN's scoring plays (see
+  // @shared/espnDstTouchdowns for why Tank01's own count can't be trusted). Only teams
+  // whose game summary carried a scoring-plays list are present; a team plays once
+  // per week, so one count per team is the whole story, zero included.
+  const dstTouchdownsByTeam = new Map<string, number>();
   const seen = new Set<string>();
   const dates = Array.from(new Set(games.map(game => game.gameDate).filter((date): date is string => Boolean(date))));
   for (const date of dates) {
@@ -250,7 +251,8 @@ async function fetchEspnEventsForWeek(games: { gameDate?: string; home?: string;
         const summary = await fetch(`https://site.api.espn.com/apis/site/v2/sports/football/nfl/summary?event=${espnEvent.id}`);
         if (!summary.ok) continue;
         const summaryJson = await summary.json();
-        for (const [team, count] of Array.from(parseEspnReturnTouchdowns(summaryJson))) returnTouchdownsByTeam.set(normalizeTeam(team), count);
+        const dstTouchdowns = parseEspnDstTouchdowns(summaryJson);
+        if (dstTouchdowns) for (const [team, count] of Array.from(dstTouchdowns)) dstTouchdownsByTeam.set(normalizeTeam(team), count);
         for (const play of parseEspnKickerEvents(summaryJson)) {
           // Keyed per ESPN game + individual play, not per play text: two real kicks by
           // the same kicker at the same distance have byte-identical text, and the old
@@ -262,19 +264,19 @@ async function fetchEspnEventsForWeek(games: { gameDate?: string; home?: string;
       }
     } catch { /* one bad date's ESPN fetch shouldn't block the rest */ }
   }
-  return { kickerEvents: events, returnTouchdownsByTeam };
+  return { kickerEvents: events, dstTouchdownsByTeam };
 }
 
-/** Adds each team's special-teams return touchdowns (from ESPN) to its D/ST line's
- * defTD, which Tank01 only ever fills with defensive scores. Teams ESPN reported no
- * return TD for are left exactly as Tank01 provided them. */
-export function applyEspnReturnTouchdownOverrides(statLines: Map<string, Tank01LiveStats>, returnTouchdownsByTeam: Map<string, number>) {
-  for (const [team, count] of Array.from(returnTouchdownsByTeam)) {
-    if (!count) continue;
+/** Replaces each D/ST line's touchdown count with ESPN's, for every team whose game
+ * ESPN gave scoring plays for (zero included, which is how an inflated Tank01 count
+ * gets corrected). A team absent from the map, because ESPN gave no scoring-plays
+ * list for its game, keeps Tank01's line exactly as provided. */
+export function applyEspnDstTouchdownOverrides(statLines: Map<string, Tank01LiveStats>, dstTouchdownsByTeam: Map<string, number>) {
+  for (const [team, count] of Array.from(dstTouchdownsByTeam)) {
     const key = `dst:${normalizeTeam(team)}`;
     const entry = statLines.get(key);
     if (!entry?.Defense) continue;
-    statLines.set(key, { ...entry, Defense: applyReturnTouchdownsToDefense(entry.Defense as Record<string, unknown>, count) } as Tank01LiveStats);
+    statLines.set(key, { ...entry, Defense: applyDstTouchdownsToDefense(entry.Defense as Record<string, unknown>, count) } as Tank01LiveStats);
   }
 }
 
@@ -321,9 +323,9 @@ async function tankStatLinesForWeek(adapter: Tank01NFLDataAdapter, games: Awaite
     }
     return isGameFinal(box as unknown as { gameStatus?: unknown; gameStatusCode?: unknown });
   });
-  const { kickerEvents, returnTouchdownsByTeam } = await fetchEspnEventsForWeek(kickedOffGames);
+  const { kickerEvents, dstTouchdownsByTeam } = await fetchEspnEventsForWeek(kickedOffGames);
   applyEspnKickerOverrides(statLines, kickerEvents);
-  applyEspnReturnTouchdownOverrides(statLines, returnTouchdownsByTeam);
+  applyEspnDstTouchdownOverrides(statLines, dstTouchdownsByTeam);
   return { statLines, gameStatuses };
 }
 
