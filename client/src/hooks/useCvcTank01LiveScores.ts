@@ -7,6 +7,12 @@ import { applyDstTouchdownsToDefense, parseEspnDstTouchdowns } from "@shared/esp
 
 const TANK01_BASE_URL = "/api/tank01";
 const POLL_INTERVAL_MS = 60_000;
+// Every ESPN read is bounded. A rejected fetch is already caught per date, but a hung
+// one is not -- the await simply never settles -- and since the stat lines are now
+// published in a single pass AFTER this returns, a hang would leave the page with no
+// scores at all rather than Tank01's uncorrected ones. A timeout rejects into that
+// same catch, so the worst case is the pre-correction behaviour.
+const ESPN_FETCH_TIMEOUT_MS = 8_000;
 
 type TankGame = { gameID?: string; away?: string; home?: string; gameDate?: string; gameTime?: string };
 export type LiveStatMap = Record<string, Tank01LiveStats>;
@@ -95,7 +101,7 @@ async function fetchEspnKickerEvents(activeGames: TankGame[]): Promise<{ kickerE
   const dates = Array.from(new Set(activeGames.map(game => game.gameDate).filter((date): date is string => Boolean(date))));
   for (const date of dates) {
     try {
-      const scoreboard = await fetch(`/api/espn/scoreboard?dates=${date}`);
+      const scoreboard = await fetch(`/api/espn/scoreboard?dates=${date}`, { signal: AbortSignal.timeout(ESPN_FETCH_TIMEOUT_MS) });
       if (!scoreboard.ok) continue;
       const payload = await scoreboard.json() as { events?: Array<{ id?: string; competitions?: Array<{ competitors?: Array<{ homeAway?: string; team?: { abbreviation?: string } }> }> }> };
       for (const game of activeGames.filter(candidate => candidate.gameDate === date)) {
@@ -106,7 +112,7 @@ async function fetchEspnKickerEvents(activeGames: TankGame[]): Promise<{ kickerE
           return normalizeTeam(home ?? "") === normalizeTeam(game.home ?? "") && normalizeTeam(away ?? "") === normalizeTeam(game.away ?? "");
         });
         if (!espnEvent?.id) continue;
-        const summary = await fetch(`/api/espn/summary?event=${espnEvent.id}`);
+        const summary = await fetch(`/api/espn/summary?event=${espnEvent.id}`, { signal: AbortSignal.timeout(ESPN_FETCH_TIMEOUT_MS) });
         if (!summary.ok) continue;
         const summaryJson = await summary.json();
         const dstTouchdowns = parseEspnDstTouchdowns(summaryJson);
