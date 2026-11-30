@@ -41,9 +41,17 @@ export function classifyEspnScoringPlay(play: EspnScoringPlay, possessionTeam?: 
   const isTouchdown = /\btouchdown\b/.test(text) || /\btd\b/.test(text) || type.includes("touchdown");
   if (!isTouchdown) return "not_a_touchdown";
 
+  // A conversion note lives in a trailing parenthetical -- "(Ryan Fitzgerald Kick
+  // blocked)", "(J.Slye kick)", "(Drew Stevens PAT Failed)" -- and says nothing about
+  // who scored the touchdown. So only text OUTSIDE the parentheses decides whether a
+  // blocked kick was the scoring play; a real blocked-punt return reads "14 Yd return
+  // of blocked punt" out there, while a passing touchdown whose extra point happened to
+  // be blocked has nothing. Without this, "8 Yd pass from Bryce Young (Ryan Fitzgerald
+  // Kick blocked)" counted as a 6-point D/ST score.
+  const outsideParens = text.replace(/\([^)]*\)/g, " ");
   if (/intercept/.test(text)) return "interception";
-  if (/kickoff|kick return|returns? the kick|punt/.test(text) && !/blocked/.test(text)) return "kick_return";
-  if (/blocked/.test(text) && /(punt|field goal|kick|fg)/.test(text)) return "blocked_kick";
+  if (/kickoff|kick return|returns? the kick|punt/.test(text) && !/blocked/.test(outsideParens)) return "kick_return";
+  if (/blocked/.test(outsideParens) && /(punt|field goal|kick|fg)/.test(outsideParens)) return "blocked_kick";
   if (/fumble/.test(text)) {
     // Who recovered it, from "RECOVERED by NE-E.Ponder". If the recovering team is the
     // one that had the ball, it's an offensive score (own fumble recovered in the end

@@ -54,6 +54,22 @@ describe("D/ST touchdowns from ESPN scoring plays replace Tank01's count", () =>
     expect(classifyEspnScoringPlay({ text: "J.Smith punt is BLOCKED by K.Jones, recovered by KC-T.Hill at the 5. TOUCHDOWN.", team: { abbreviation: "KC" } })).toBe("blocked_kick");
   });
 
+  it("a blocked extra point in the trailing parenthetical does not make an offensive touchdown a D/ST score", () => {
+    // ESPN writes the conversion result in parentheses. It says nothing about who scored
+    // the touchdown, so "Kick blocked" there must not read as a blocked-kick return.
+    expect(classifyEspnScoringPlay({ type: { text: "Passing Touchdown" }, text: "Jalen Coker 8 Yd pass from Bryce Young (Ryan Fitzgerald Kick blocked)" })).toBe("offensive");
+    expect(classifyEspnScoringPlay({ type: { text: "Passing Touchdown" }, text: "Jalen Coker 8 Yd pass from Bryce Young (Ryan Fitzgerald PAT blocked)" })).toBe("offensive");
+    expect(classifyEspnScoringPlay({ type: { text: "Rushing Touchdown" }, text: "Jacory Croskey-Merritt 1 Yd Rush (Drew Stevens kick blocked)" })).toBe("offensive");
+    expect(classifyEspnScoringPlay({ type: { text: "Rushing Touchdown" }, text: "Saquon Barkley 5 Yd Rush (Jake Elliott extra point blocked)" })).toBe("offensive");
+  });
+
+  it("a real blocked-punt return is still a blocked kick, and a return whose PAT was blocked is still a return", () => {
+    // Both of 2026's genuine blocked-punt touchdowns, verbatim from ESPN.
+    expect(classifyEspnScoringPlay({ type: { text: "Blocked Punt Touchdown" }, text: "Oluwafemi Oladejo 14 Yd return of blocked punt (J.Slye kick)" })).toBe("blocked_kick");
+    expect(classifyEspnScoringPlay({ type: { text: "Blocked Punt Touchdown" }, text: "Kenny Moore II 3 Yd return of blocked punt. (Jake Elliott Kick)" })).toBe("blocked_kick");
+    expect(classifyEspnScoringPlay({ type: { text: "Kickoff Return Touchdown" }, text: "Dylan Laube 95 Yd Kickoff Return (Matt Gay PAT blocked)" })).toBe("kick_return");
+  });
+
   it("an end zone fumble recovery with no return goes by who had the ball", () => {
     const text = "J.Hurts FUMBLES at the PHI 2. Fumble RECOVERED by PHI-L.Johnson in the end zone. TOUCHDOWN.";
     expect(classifyEspnScoringPlay({ text, team: { abbreviation: "PHI" } }, "PHI")).toBe("offensive");
