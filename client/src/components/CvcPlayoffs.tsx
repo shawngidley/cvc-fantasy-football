@@ -1,23 +1,97 @@
+import { useMemo } from "react";
 import { Trophy } from "lucide-react";
 import { trpc } from "@/lib/trpc";
+import { TeamLogo } from "@/components/TeamLogo";
+import { BYE_SEEDS, PLAYOFF_TEAMS, computePlayoffPicture, type SeededTeam, type SeedingGame, type SeedingTeam } from "@shared/playoffSeeding";
 
 function BracketGame({ title, week, first, second, championship = false }: { title: string; week: string; first: string; second: string; championship?: boolean }) {
-  return <section className="overflow-hidden rounded-xl border border-white/10 bg-white text-cvc-deep shadow-[0_8px_24px_rgba(0,0,0,0.16)]"><div className={championship ? "flex items-center gap-2 bg-gradient-to-r from-[#dcae37] to-[#f3cd65] px-4 py-2.5" : "border-b-4 border-cvc-accent bg-[#123040] px-4 py-2.5 text-white"}>{championship ? <Trophy size={16}/> : null}<p className="font-display text-sm uppercase tracking-[0.08em]">{title} <span className="text-xs font-sans font-semibold opacity-70">— {week}</span></p></div><div className="px-4 py-2">{[first, second].map((name, index) => <div key={name} className={index ? "flex items-center justify-between py-2" : "flex items-center justify-between border-b border-slate-200 py-2"}><span className="text-sm font-semibold">{name}</span><span className="font-display text-lg text-slate-400">—</span></div>)}</div></section>;
-}
-
-export function CvcPlayoffs() {
-  const overview = trpc.league.overview.useQuery();
-  if (overview.isLoading) return <div className="rounded-xl border border-dashed border-white/20 bg-white/5 p-7 text-center text-sm text-slate-300">Loading CVC postseason configuration…</div>;
-  if (overview.error || !overview.data?.season) return <div className="rounded-xl border border-dashed border-white/20 bg-white/5 p-7 text-center text-sm text-slate-300">CVC playoff configuration is not available yet.</div>;
-  const season = overview.data.season;
-  const regularWeeks = Number(season.regular_season_weeks ?? 14);
-  const playoffTeams = Number(season.playoff_teams ?? 0);
-  const sixTeamFormat = playoffTeams === 6;
-  const wildCardWeek = `Week ${regularWeeks + 1}`;
-  const semifinalWeek = `Week ${regularWeeks + 2}`;
-  const championshipWeek = `Week ${regularWeeks + 3}`;
-  return <section className="mx-auto max-w-6xl pb-10"><header className="px-1 pt-2"><h1 className="font-display text-4xl uppercase tracking-[0.03em] text-white sm:text-5xl">CVC {season.year} Playoffs</h1><p className="mt-1 text-sm text-white/70">{playoffTeams ? `${playoffTeams}-team postseason · ` : "Postseason format pending · "}CVC regular season concludes after Week {regularWeeks}</p></header><section className="mt-6 overflow-hidden rounded-xl border border-[#dcae37]/60 bg-[#102a20]/95 shadow-[0_8px_24px_rgba(0,0,0,0.2)]"><div className="h-1 bg-[#dcae37]"/><div className="px-5 py-5 text-center"><p className="font-display text-lg uppercase tracking-[0.09em] text-[#f2c953]">CVC playoff race has not started</p><p className="mx-auto mt-2 max-w-3xl text-sm leading-6 text-white/80">Seeds, byes, game results, and the championship matchup will populate from verified CVC regular-season results. No historical or reference-league postseason data is shown here.</p></div></section><section className="mt-5 overflow-hidden rounded-xl border border-white/10 bg-white text-cvc-deep"><div className="h-1 bg-[#dcae37]"/><div className="grid gap-5 px-5 py-5 sm:grid-cols-2 lg:grid-cols-3"><div><p className="font-display text-sm uppercase tracking-[0.08em] text-cvc-accent">Seeds & byes</p><p className="mt-2 text-sm leading-6 text-slate-600">{sixTeamFormat ? "Seeds 1–2 receive a first-round bye; seeds 3–6 enter the Wild Card round." : playoffTeams ? `CVC has a configured ${playoffTeams}-team playoff field. Commissioner-approved seeding rules will appear here.` : "Commissioner playoff-field configuration is still required."}</p></div><div><p className="font-display text-sm uppercase tracking-[0.08em] text-cvc-accent">Seed status</p><p className="mt-2 text-sm leading-6 text-slate-600">All CVC seeds are TBD until the regular season is complete. Division and tiebreak information remains visible in Standings.</p></div><div><p className="font-display text-sm uppercase tracking-[0.08em] text-cvc-accent">Championship</p><p className="mt-2 text-sm leading-6 text-slate-600">The CVC champion will be determined by the final scheduled postseason matchup and Tank01-only score reconciliation.</p></div></div></section>{sixTeamFormat ? <div className="mt-7 grid gap-6 lg:grid-cols-[1fr_auto_1fr_auto_1fr]"><Round title={`Wild Card · ${wildCardWeek}`}><BracketGame title="Game 1" week={wildCardWeek} first="(3) TBD" second="(6) TBD"/><BracketGame title="Game 2" week={wildCardWeek} first="(4) TBD" second="(5) TBD"/></Round><Connector/><Round title={`Semifinals · ${semifinalWeek}`}><BracketGame title="Semifinal 1" week={semifinalWeek} first="(1) TBD" second="Wild Card Winner 1"/><BracketGame title="Semifinal 2" week={semifinalWeek} first="(2) TBD" second="Wild Card Winner 2"/></Round><Connector/><Round title={`Championship · ${championshipWeek}`}><BracketGame title="CVC Championship" week={championshipWeek} first="Semifinal Winner 1" second="Semifinal Winner 2" championship/></Round></div> : <section className="mt-7 rounded-xl border border-dashed border-white/25 bg-white/5 p-7 text-center text-sm text-slate-300">A bracket will render after CVC’s playoff field and seed rules are confirmed in the active season configuration.</section>}</section>;
+  return <section className="overflow-hidden rounded-xl border border-white/10 bg-white text-cvc-deep shadow-[0_8px_24px_rgba(0,0,0,0.16)]"><div className={championship ? "flex items-center gap-2 bg-gradient-to-r from-[#dcae37] to-[#f3cd65] px-4 py-2.5" : "border-b-4 border-cvc-accent bg-[#123040] px-4 py-2.5 text-white"}>{championship ? <Trophy size={16}/> : null}<p className="font-display text-sm uppercase tracking-[0.08em]">{title} <span className="text-xs font-sans font-semibold opacity-70">— {week}</span></p></div><div className="px-4 py-2">{[first, second].map((name, index) => <div key={`${index}-${name}`} className={index ? "flex items-center justify-between py-2" : "flex items-center justify-between border-b border-slate-200 py-2"}><span className="text-sm font-semibold">{name}</span><span className="font-display text-lg text-slate-400">—</span></div>)}</div></section>;
 }
 
 function Round({ title, children }: { title: string; children: React.ReactNode }) { return <section><p className="mb-3 text-center font-display text-sm uppercase tracking-[0.1em] text-white/85">{title}</p><div className="space-y-4">{children}</div></section>; }
 function Connector() { return <div className="hidden items-center justify-center pt-20 text-2xl text-white/40 lg:flex">→</div>; }
+
+const statusLabel = (entry: SeededTeam) => entry.status === "bye" ? "Bye" : entry.status === "wild_card" ? "Wild card" : "Out";
+const statusTone = (entry: SeededTeam) => entry.status === "bye" ? "bg-[#dcae37] text-cvc-deep" : entry.status === "wild_card" ? "bg-emerald-700 text-white" : "bg-slate-200 text-slate-600";
+
+export function CvcPlayoffs() {
+  const overview = trpc.league.overview.useQuery(undefined, { refetchInterval: 60_000 });
+  const picture = useMemo(() => {
+    const data = overview.data;
+    if (!data?.franchises?.length) return null;
+    const teams: SeedingTeam[] = data.franchises.map((franchise: any) => {
+      const [divisionWins, divisionLosses] = String(franchise.divisionRecord ?? "0–0").split(/[–-]/).map((value: string) => Number(value) || 0);
+      return { id: franchise.id, name: franchise.name, division: franchise.division_name ?? "Unassigned", wins: Number(franchise.wins ?? 0), losses: Number(franchise.losses ?? 0), pointsFor: Number(franchise.pointsFor ?? 0), divisionWins, divisionLosses, displayOrder: Number(franchise.display_order ?? 0) };
+    });
+    const games: SeedingGame[] = (data.matchups ?? []).filter((matchup: any) => matchup.result_state === "final").map((matchup: any) => ({ homeId: matchup.home_franchise_id, awayId: matchup.away_franchise_id, homeScore: Number(matchup.home_score ?? 0), awayScore: Number(matchup.away_score ?? 0) }));
+    return computePlayoffPicture(teams, games);
+  }, [overview.data]);
+
+  if (overview.isLoading) return <div className="rounded-xl border border-dashed border-white/20 bg-white/5 p-7 text-center text-sm text-slate-300">Loading CVC playoff picture…</div>;
+  if (overview.error || !overview.data?.season || !picture) return <div className="rounded-xl border border-dashed border-white/20 bg-white/5 p-7 text-center text-sm text-slate-300">CVC playoff picture is not available yet.</div>;
+
+  const season = overview.data.season;
+  const regularWeeks = Number(season.regular_season_weeks ?? 14);
+  const finalWeeks = new Set((overview.data.matchups ?? []).filter((m: any) => m.result_state === "final").map((m: any) => m.week?.week_number)).size;
+  const seasonOver = finalWeeks >= regularWeeks;
+  const franchiseById = new Map((overview.data.franchises as any[]).map(franchise => [franchise.id, franchise]));
+  const seedName = (seed: number) => { const entry = picture.seeds.find(s => s.seed === seed); return entry ? `${seed}. ${entry.name}` : `Seed ${seed}`; };
+  const wildCardWeek = `Week ${regularWeeks + 1}`;
+  const semifinalWeek = `Week ${regularWeeks + 2}`;
+  const championshipWeek = `Week ${regularWeeks + 3}`;
+
+  return <section className="mx-auto max-w-6xl pb-10">
+    <header className="px-1 pt-2">
+      <h1 className="font-display text-4xl uppercase tracking-[0.03em] text-white sm:text-5xl">CVC {season.year} Playoffs</h1>
+      <p className="mt-1 text-sm text-white/70">{PLAYOFF_TEAMS}-team postseason · division winners get the byes · regular season ends after Week {regularWeeks}</p>
+    </header>
+
+    <section className="mt-6 overflow-hidden rounded-xl border border-[#2d5c3c] bg-white shadow-[0_8px_24px_rgba(0,0,0,0.18)]">
+      <div className="h-1 bg-[#dcae37]"/>
+      <div className="flex flex-wrap items-center justify-between gap-2 bg-[#123040] px-5 py-3 text-white">
+        <p className="font-display text-lg uppercase tracking-[0.08em]">{seasonOver ? "Final seeding" : "Playoff picture · if the season ended today"}</p>
+        <p className="text-xs text-white/70">Through {finalWeeks} of {regularWeeks} weeks</p>
+      </div>
+      <div className="overflow-x-auto"><table className="w-full border-collapse text-sm">
+        <thead><tr className="bg-[#dceade] text-[10px] font-black uppercase tracking-[0.06em] text-[#1d4429]"><th className="px-3 py-2 text-left">Seed</th><th className="px-3 py-2 text-left">Team</th><th className="px-3 py-2 text-center">Record</th><th className="px-3 py-2 text-center">Div</th><th className="px-3 py-2 text-center">PF</th><th className="px-3 py-2 text-left">Status</th><th className="px-3 py-2 text-left">Tiebreak</th></tr></thead>
+        <tbody>{picture.seeds.map(entry => {
+          const franchise = franchiseById.get(entry.id);
+          const cutLine = entry.seed === PLAYOFF_TEAMS;
+          return <tr key={entry.id} className={`border-t border-slate-200 ${cutLine ? "border-b-4 border-b-[#dcae37]" : ""} ${entry.status === "out" ? "bg-slate-50 text-slate-500" : "bg-white text-cvc-deep"}`}>
+            <td className="px-3 py-2.5 font-display text-xl">{entry.seed}</td>
+            <td className="px-3 py-2.5"><div className="flex items-center gap-2"><TeamLogo name={entry.name} abbreviation={franchise?.abbreviation} logoUrl={franchise?.logo_url} size="sm" className="border-slate-200"/><div><p className="font-semibold leading-tight">{entry.name}</p><p className="text-[11px] text-slate-500">{entry.division}{entry.divisionWinner ? " · division winner" : ""}</p></div></div></td>
+            <td className="px-3 py-2.5 text-center font-semibold">{entry.wins}–{entry.losses}</td>
+            <td className="px-3 py-2.5 text-center">{entry.divisionWins}–{entry.divisionLosses}</td>
+            <td className="px-3 py-2.5 text-center">{entry.pointsFor.toFixed(2)}</td>
+            <td className="px-3 py-2.5"><span className={`rounded-full px-2 py-1 text-[10px] font-black uppercase tracking-[0.1em] ${statusTone(entry)}`}>{statusLabel(entry)}</span></td>
+            <td className="px-3 py-2.5 text-xs text-slate-600">{entry.tiebreak ?? ""}</td>
+          </tr>;
+        })}</tbody>
+      </table></div>
+      {picture.notes.length ? <div className="border-t border-amber-200 bg-amber-50 px-5 py-3 text-xs text-amber-900">{picture.notes.map(note => <p key={note}>{note}</p>)}</div> : null}
+      <div className="border-t border-slate-200 bg-slate-50 px-5 py-3 text-xs leading-5 text-slate-600">
+        <b className="text-cvc-deep">Tiebreakers, NFL style, division first.</b> Same division: head-to-head, then division record, then points scored. Different divisions: head-to-head, then points scored. With three or more teams tied, head-to-head only counts if one team beat (or lost to) all the others; whenever a step separates the group, the survivors start over at step one. A wild-card tie with two teams from one division is settled inside that division first.
+      </div>
+    </section>
+
+    <section className="mt-6">
+      <p className="mb-3 px-1 font-display text-lg uppercase tracking-[0.08em] text-white">{seasonOver ? "Bracket" : "Bracket if the season ended today"}</p>
+      <div className="grid gap-4 lg:grid-cols-[1fr_auto_1fr_auto_1fr]">
+        <Round title="Wild card">
+          <BracketGame title="Wild Card A" week={wildCardWeek} first={seedName(3)} second={seedName(6)} />
+          <BracketGame title="Wild Card B" week={wildCardWeek} first={seedName(4)} second={seedName(5)} />
+        </Round>
+        <Connector />
+        <Round title="Semifinals">
+          <BracketGame title="Semifinal A" week={semifinalWeek} first={`${seedName(1)} (bye)`} second="Lowest remaining seed" />
+          <BracketGame title="Semifinal B" week={semifinalWeek} first={`${seedName(2)} (bye)`} second="Highest remaining seed" />
+        </Round>
+        <Connector />
+        <Round title="Championship">
+          <BracketGame title="CVC Championship" week={championshipWeek} first="Semifinal A winner" second="Semifinal B winner" championship />
+        </Round>
+      </div>
+      <p className="mt-3 px-1 text-xs text-white/60">Seeds {Array.from({ length: BYE_SEEDS }, (_, i) => i + 1).join(" and ")} rest in the Wild Card round. Semifinal pairings re-seed: the 1 seed plays the lowest surviving seed.</p>
+    </section>
+  </section>;
+}
