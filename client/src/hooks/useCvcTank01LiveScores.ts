@@ -134,6 +134,9 @@ export function useCvcTank01LiveScores(week: number | undefined, season: number 
   const [kickerEvents, setKickerEvents] = useState<KickerPlayEvent[]>([]);
   // ESPN D/ST touchdown counts per team seen so far this week (see fetchEspnKickerEvents).
   const dstTouchdownsRef = useRef<Record<string, number>>({});
+  // Same for kicker events: the merged set lives in a ref so the single publish below
+  // can apply it synchronously; the state copy is what the page reads for badges.
+  const kickerEventsRef = useRef<KickerPlayEvent[]>([]);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Guards against the effect re-running (e.g. because `rules` -- an array built with
   // `rules.data ?? []` in the caller -- gets a new reference on every render, which it
@@ -231,64 +234,60 @@ export function useCvcTank01LiveScores(week: number | undefined, season: number 
         }
       }));
       if (activeWeekRef.current !== requestWeek) return false; // the owner switched weeks mid-fetch: drop this week's data
-      // Merge rather than replace: a recurring poll only fetches games still in
-      // progress, so overwriting would wipe the stat lines already captured for
-      // games that have since gone final.
-      setStatLines(current => ({ ...current, ...nextStatLines }));
-      setLastUpdated(new Date());
-      // Override kicker stats with real per-kick ESPN data where available. Tank01's
-      // live box score doesn't reliably include FG yardage at all (confirmed: none of
-      // the players in a real, verified live box score had usable Kicking.fgYds), so
-      // without this, a made field goal scores as if it were 0 yards. Only the field(s)
-      // ESPN actually gave events for get overridden -- if ESPN parsing fails to find
-      // events for a kicker (e.g. the play text didn't match, or nothing's happened
-      // yet), that kicker's stat line is left as Tank01 provided it, not blanked out.
+
+      // ESPN corrections are fetched BEFORE anything is published, and the Tank01 lines
+      // and the corrections go out in one setStatLines. Publishing Tank01 first and
+      // patching a moment later made every score visibly jump on load (a kicker at
+      // Tank01's bogus yardage, then at ESPN's real yardage; a D/ST at Tank01's
+      // touchdown count, then at ESPN's). Owners read the first number as the score.
+      // Tank01's live box score doesn't reliably include FG yardage at all, so without
+      // the kicker override a made field goal scores as if it were 0 yards; D/ST
+      // touchdowns come from ESPN's scoring plays because Tank01's count is unreliable
+      // either way (see @shared/espnDstTouchdowns). Only the field(s) ESPN actually
+      // answered for are overridden; a kicker ESPN found no events for, or a game
+      // ESPN gave no scoring plays for, keeps Tank01's line.
       try {
-        const { kickerEvents, dstTouchdownsByTeam } = await fetchEspnKickerEvents(gamesToFetch);
+        const espn = await fetchEspnKickerEvents(gamesToFetch);
         if (activeWeekRef.current !== requestWeek) return false;
-        // ESPN's D/ST touchdown count onto each D/ST line, replacing Tank01's. Merged per
-        // team across polls (a later poll only re-fetches games still in progress) and
-        // applied by setting, not adding, so re-running it never changes the answer.
-        dstTouchdownsRef.current = { ...dstTouchdownsRef.current, ...dstTouchdownsByTeam };
-        const dstTouchdowns = dstTouchdownsRef.current;
-        if (Object.keys(dstTouchdowns).length) {
-          setStatLines(current => {
-            const next = { ...current };
-            for (const [team, count] of Object.entries(dstTouchdowns)) {
-              const key = `dst:${team}`;
-              const entry = next[key] as Record<string, unknown> | undefined;
-              if (!entry?.Defense) continue;
-              next[key] = { ...entry, Defense: applyDstTouchdownsToDefense(entry.Defense as Record<string, unknown>, count) } as Tank01LiveStats;
-            }
-            return next;
-          });
-        }
+        // Merged per team / per play across polls (a later poll only re-fetches games
+        // still in progress, so overwriting would drop games that have since gone final).
+        dstTouchdownsRef.current = { ...dstTouchdownsRef.current, ...espn.dstTouchdownsByTeam };
+        kickerEventsRef.current = mergeKickerEvents(kickerEventsRef.current, espn.kickerEvents);
+        setKickerEvents(kickerEventsRef.current);
+      } catch { /* ESPN fetch failing shouldn't break the rest of live scoring; Tank01's lines publish as they are */ }
+      const dstTouchdowns = dstTouchdownsRef.current;
+      const kickerEvents = kickerEventsRef.current;
+      setStatLines(current => {
         // Merge rather than replace: a recurring poll only fetches games still in
-        // progress, so overwriting would wipe the kicker events already captured
-        // for games that have since gone final. Dedup by the same key the fetch
-        // loop uses.
-        setKickerEvents(prev => mergeKickerEvents(prev, kickerEvents));
-        if (kickerEvents.length) {
-          setStatLines(current => {
-            const next = { ...current };
-            for (const key of Object.keys(next)) {
-              if (key.startsWith("dst:")) continue;
-              const entry = next[key] as Record<string, unknown>;
-              const longName = String(entry.longName ?? "");
-              const existingKicking = entry.Kicking as Record<string, unknown> | undefined;
-              // Only a player Tank01 already flagged with FG attempt data is treated as
-              // a place-kicker here -- a returner's Kicking field (kick-return yards)
-              // has no fgMade at all, so this avoids misapplying FG/XP data to them even
-              // if their name happens to match an ESPN kicker event.
-              if (!longName || !existingKicking || existingKicking.fgMade === undefined) continue;
-              const playerEvents = getKickerEventsForPlayer(kickerEvents, longName);
-              if (!playerEvents.length) continue;
-              next[key] = { ...entry, Kicking: applyKickerEventsToKicking(existingKicking, playerEvents) } as Tank01LiveStats;
-            }
-            return next;
-          });
+        // progress, so overwriting would wipe the stat lines already captured for
+        // games that have since gone final.
+        const next: LiveStatMap = { ...current, ...nextStatLines };
+        // D/ST touchdown counts, set (never added), so re-applying is harmless.
+        for (const [team, count] of Object.entries(dstTouchdowns)) {
+          const key = `dst:${team}`;
+          const entry = next[key] as Record<string, unknown> | undefined;
+          if (!entry?.Defense) continue;
+          next[key] = { ...entry, Defense: applyDstTouchdownsToDefense(entry.Defense as Record<string, unknown>, count) } as Tank01LiveStats;
         }
-      } catch { /* ESPN kicker-event fetch failing shouldn't break the rest of live scoring */ }
+        if (kickerEvents.length) {
+          for (const key of Object.keys(next)) {
+            if (key.startsWith("dst:")) continue;
+            const entry = next[key] as Record<string, unknown>;
+            const longName = String(entry.longName ?? "");
+            const existingKicking = entry.Kicking as Record<string, unknown> | undefined;
+            // Only a player Tank01 already flagged with FG attempt data is treated as
+            // a place-kicker here -- a returner's Kicking field (kick-return yards)
+            // has no fgMade at all, so this avoids misapplying FG/XP data to them even
+            // if their name happens to match an ESPN kicker event.
+            if (!longName || !existingKicking || existingKicking.fgMade === undefined) continue;
+            const playerEvents = getKickerEventsForPlayer(kickerEvents, longName);
+            if (!playerEvents.length) continue;
+            next[key] = { ...entry, Kicking: applyKickerEventsToKicking(existingKicking, playerEvents) } as Tank01LiveStats;
+          }
+        }
+        return next;
+      });
+      setLastUpdated(new Date());
       // CRITICAL: this must be anyCurrentlyLive (narrow window), not
       // fetchEligibleGames.length > 0 (wide window). Returning true here is what tells
       // the poll loop to reschedule itself again in 60 seconds -- tying that decision to
@@ -322,6 +321,7 @@ export function useCvcTank01LiveScores(week: number | undefined, season: number 
     setStatLines({});
     setKickerEvents([]);
     dstTouchdownsRef.current = {};
+    kickerEventsRef.current = [];
     setNflMatchups({});
     setLastUpdated(null);
     setError(null);
