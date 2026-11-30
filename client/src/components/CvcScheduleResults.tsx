@@ -12,6 +12,10 @@ type Matchup = {
   away_score: number | string | null;
   home_score: number | string | null;
   result_state: string;
+  home_franchise_id?: string;
+  away_franchise_id?: string;
+  tiebreak_winner_franchise_id?: string | null;
+  tiebreak_note?: string | null;
   awayLogoUrl?: string | null;
   homeLogoUrl?: string | null;
   awayAbbreviation?: string | null;
@@ -30,11 +34,18 @@ function MatchupCard({ matchup }: { matchup: Matchup }) {
   const isFinal = matchup.result_state === "final";
   const away = Number(matchup.away_score ?? 0);
   const home = Number(matchup.home_score ?? 0);
+  // A level score is decided by the top-starter rule (shared/matchupTiebreak); the
+  // overview marks the winner, and the note below says who settled it.
+  const tiebreakWinner = isFinal && away === home ? matchup.tiebreak_winner_franchise_id ?? null : null;
+  const awayWon = isFinal && (away > home || tiebreakWinner === matchup.away_franchise_id);
+  const homeWon = isFinal && (home > away || tiebreakWinner === matchup.home_franchise_id);
+  const tiebreakNote = isFinal && away === home ? matchup.tiebreak_note ?? null : null;
   return <article className="group flex flex-col gap-3 px-4 py-5 text-cvc-deep transition hover:bg-cvc-tint sm:grid sm:grid-cols-[1fr_auto_1fr] sm:items-center sm:gap-3 sm:px-6">
     <div className="flex items-center gap-3"><TeamLogo name={matchup.away} abbreviation={matchup.awayAbbreviation} logoUrl={matchup.awayLogoUrl} size="md" className="shrink-0 border-slate-200"/><div className="min-w-0"><p className={`break-words font-display text-lg leading-[1.05] uppercase sm:truncate sm:text-3xl ${isFinal && away < home ? "text-slate-400" : ""}`}>{matchup.away}</p><p className="mt-1 text-[10px] font-black uppercase tracking-[0.15em] text-slate-500 sm:mt-2">Away</p></div></div>
     <div className="flex items-center justify-center gap-3 sm:min-w-[102px] sm:flex-col sm:text-center">
-      {isFinal ? <div className="font-display text-3xl sm:text-5xl"><span className={away > home ? "text-cvc-deep" : "text-slate-400"}>{away.toFixed(1)}</span><span className="mx-1 text-cvc-accent">–</span><span className={home > away ? "text-cvc-deep" : "text-slate-400"}>{home.toFixed(1)}</span></div> : matchup.result_state === "live" ? <Link href="/live" className="inline-flex items-center gap-1 rounded-lg bg-cvc-deep px-3 py-2 text-xs font-black uppercase tracking-[0.12em] text-white">Live</Link> : <CalendarDays className="text-slate-400 sm:mx-auto" size={20} />}
+      {isFinal ? <div className="font-display text-3xl sm:text-5xl"><span className={awayWon ? "text-cvc-deep" : "text-slate-400"}>{away.toFixed(1)}</span><span className="mx-1 text-cvc-accent">–</span><span className={homeWon ? "text-cvc-deep" : "text-slate-400"}>{home.toFixed(1)}</span></div> : matchup.result_state === "live" ? <Link href="/live" className="inline-flex items-center gap-1 rounded-lg bg-cvc-deep px-3 py-2 text-xs font-black uppercase tracking-[0.12em] text-white">Live</Link> : <CalendarDays className="text-slate-400 sm:mx-auto" size={20} />}
       <ResultState state={matchup.result_state} />
+      {tiebreakNote ? <p className="max-w-[180px] text-center text-[10px] font-semibold leading-4 text-amber-700">{tiebreakNote}</p> : null}
     </div>
     <div className="flex items-center gap-3 sm:flex-row-reverse sm:justify-end sm:text-right"><TeamLogo name={matchup.home} abbreviation={matchup.homeAbbreviation} logoUrl={matchup.homeLogoUrl} size="md" className="shrink-0 border-slate-200"/><div className="min-w-0"><p className={`break-words font-display text-lg leading-[1.05] uppercase sm:truncate sm:text-3xl ${isFinal && home < away ? "text-slate-400" : ""}`}>{matchup.home}</p><p className="mt-1 text-[10px] font-black uppercase tracking-[0.15em] text-slate-500 sm:mt-2">Home</p></div></div>
   </article>;

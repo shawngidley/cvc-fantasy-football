@@ -5,6 +5,8 @@ import { getFantasyProsDataAdapter, getNFLDataAdapter, Tank01NFLDataAdapter } fr
 import { getCvcPlayerCareerStats, parseCvcGameLog, toCvcSeasonStatsShape } from "../playerCareerStats";
 import { readSeasonStatsFromWeekly, readSeasonStatsCurrent } from "../cvcPlayerWeeklyStats";
 import { headToHeadDelta, calculateStreak } from "../cvcStandings";
+import { matchupWinner } from "@shared/matchupTiebreak";
+import { withTiebreaks } from "../matchupTiebreak";
 import { fantasyProsCacheStatus, getFantasyProsActivePlayerIds, getFantasyProsRookiePlayerIds } from "../fantasyProsCache";
 import { getFantasyProsInjuries, getFantasyProsNews, getFantasyProsProjections, getFantasyProsRanks, matchPlayerNameFromTitle } from "../fantasyProsNews";
 import { archiveFantasyProsNews, getArchivedFantasyProsNews, mergeFantasyProsNews } from "../fantasyProsArchive";
@@ -269,7 +271,9 @@ export const leagueRouter = router({
     const franchiseRows = unwrap(franchises) ?? [];
     const ownerRows = unwrap(owners) ?? [];
     const weekRows = unwrap(weeks) ?? [];
-    const matchupRows = unwrap(matchups) ?? [];
+    // Level final scores are decided by the top-starter rule (shared/matchupTiebreak);
+    // every record, streak and head-to-head below reads the winner through it.
+    const matchupRows = await withTiebreaks(unwrap(matchups) ?? []);
     const financialRows = unwrap(financialEntries) ?? [];
     const ownerById = new Map(ownerRows.map(owner => [owner.id, owner]));
     const teamById = new Map(franchiseRows.map(franchise => [franchise.id, franchise]));
@@ -287,8 +291,9 @@ export const leagueRouter = router({
       if (!home || !away) return;
       const homeScore = Number(matchup.home_score); const awayScore = Number(matchup.away_score); const sameDivision = teamById.get(matchup.home_franchise_id)?.division_name === teamById.get(matchup.away_franchise_id)?.division_name;
       home.pointsFor += homeScore; home.pointsAgainst += awayScore; away.pointsFor += awayScore; away.pointsAgainst += homeScore;
-      if (homeScore > awayScore) { home.wins += 1; away.losses += 1; if (sameDivision) { home.divisionWins += 1; away.divisionLosses += 1; } }
-      if (awayScore > homeScore) { away.wins += 1; home.losses += 1; if (sameDivision) { away.divisionWins += 1; home.divisionLosses += 1; } }
+      const winnerId = matchupWinner(matchup);
+      if (winnerId === matchup.home_franchise_id) { home.wins += 1; away.losses += 1; if (sameDivision) { home.divisionWins += 1; away.divisionLosses += 1; } }
+      if (winnerId === matchup.away_franchise_id) { away.wins += 1; home.losses += 1; if (sameDivision) { away.divisionWins += 1; home.divisionLosses += 1; } }
     });
     const divisionLeaders = new Map<string, { wins: number; losses: number }>();
     franchiseRows.forEach(franchise => { const stats = franchiseStats.get(franchise.id)!; const key = franchise.division_name ?? "Unassigned"; const leader = divisionLeaders.get(key); if (!leader || stats.wins > leader.wins || (stats.wins === leader.wins && stats.losses < leader.losses)) divisionLeaders.set(key, stats); });

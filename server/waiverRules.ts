@@ -1,3 +1,5 @@
+import { matchupWinner } from "../shared/matchupTiebreak";
+import { withTiebreaks } from "./matchupTiebreak";
 import { supabase, unwrap } from "./supabase";
 
 /** CVC's actual season-long waiver rules (per commissioner, Sept 2026). */
@@ -32,17 +34,17 @@ export async function computeFranchiseStandings(seasonId: string): Promise<Map<s
   const franchises = unwrap(await supabase.from("franchise").select("id").eq("is_active", true)) ?? [];
   const standings = new Map<string, FranchiseStanding>(franchises.map(franchise => [franchise.id, { franchiseId: franchise.id, wins: 0, losses: 0, pointsFor: 0 }]));
   if (!weekIds.length) return standings;
-  const matchups = unwrap(await supabase.from("matchup").select("home_franchise_id, away_franchise_id, home_score, away_score, result_state").in("schedule_week_id", weekIds).eq("result_state", "final")) ?? [];
+  const rawMatchups = unwrap(await supabase.from("matchup").select("id, schedule_week_id, home_franchise_id, away_franchise_id, home_score, away_score, result_state").in("schedule_week_id", weekIds).eq("result_state", "final")) ?? [];
+  const matchups = await withTiebreaks(rawMatchups);
   for (const matchup of matchups) {
     const home = standings.get(matchup.home_franchise_id);
     const away = standings.get(matchup.away_franchise_id);
     if (!home || !away) continue;
-    const homeScore = Number(matchup.home_score);
-    const awayScore = Number(matchup.away_score);
-    home.pointsFor += homeScore;
-    away.pointsFor += awayScore;
-    if (homeScore > awayScore) { home.wins += 1; away.losses += 1; }
-    else if (awayScore > homeScore) { away.wins += 1; home.losses += 1; }
+    home.pointsFor += Number(matchup.home_score);
+    away.pointsFor += Number(matchup.away_score);
+    const winnerId = matchupWinner(matchup); // level scores go to the top-starter tiebreak
+    if (winnerId === matchup.home_franchise_id) { home.wins += 1; away.losses += 1; }
+    else if (winnerId === matchup.away_franchise_id) { away.wins += 1; home.losses += 1; }
   }
   return standings;
 }

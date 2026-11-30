@@ -1,4 +1,6 @@
-export type CvcFinalMatchup = { home_franchise_id: string; away_franchise_id: string; home_score: number | string; away_score: number | string };
+import { matchupWinner } from "../shared/matchupTiebreak";
+
+export type CvcFinalMatchup = { home_franchise_id: string; away_franchise_id: string; home_score: number | string; away_score: number | string; tiebreak_winner_franchise_id?: string | null };
 
 /** Pairwise head-to-head result between two specific franchises this season, based
  * only on their own direct matchups against each other: positive if `leftId` won more
@@ -15,10 +17,8 @@ export function headToHeadDelta(leftId: string, rightId: string, finalMatchups: 
   for (const matchup of finalMatchups) {
     const isBetweenThem = (matchup.home_franchise_id === leftId && matchup.away_franchise_id === rightId) || (matchup.home_franchise_id === rightId && matchup.away_franchise_id === leftId);
     if (!isBetweenThem) continue;
-    const homeScore = Number(matchup.home_score);
-    const awayScore = Number(matchup.away_score);
-    if (homeScore === awayScore) continue; // a tied matchup breaks nothing either way
-    const winnerId = homeScore > awayScore ? matchup.home_franchise_id : matchup.away_franchise_id;
+    const winnerId = matchupWinner(matchup); // a level score goes to the top-starter tiebreak; a tie nothing broke counts for neither
+    if (!winnerId) continue;
     if (winnerId === leftId) leftWins += 1;
     else if (winnerId === rightId) rightWins += 1;
   }
@@ -39,9 +39,8 @@ export type CvcFinalMatchupWithWeek = CvcFinalMatchup & { week_number: number };
  * hard-coded "—" in every row -- nothing anywhere in the codebase ever computed a
  * streak.
  *
- * A tie is reported as "T1" and never accumulates, not even with another tie: CVC has
- * no tiebreak shootout, so a tie is a real possible outcome, but "tied twice in a row"
- * isn't a streak anyone tracks. */
+ * A level score is first put through the top-starter tiebreak (shared/matchupTiebreak);
+ * only a tie nothing broke is reported as "T1", and that never accumulates. */
 export function calculateStreak(franchiseId: string, finalMatchups: CvcFinalMatchupWithWeek[]): string {
   const games = finalMatchups
     .filter(matchup => matchup.home_franchise_id === franchiseId || matchup.away_franchise_id === franchiseId)
@@ -49,11 +48,9 @@ export function calculateStreak(franchiseId: string, finalMatchups: CvcFinalMatc
   if (!games.length) return "—";
 
   const outcomeOf = (matchup: CvcFinalMatchupWithWeek): "W" | "L" | "T" => {
-    const isHome = matchup.home_franchise_id === franchiseId;
-    const own = Number(isHome ? matchup.home_score : matchup.away_score);
-    const opponent = Number(isHome ? matchup.away_score : matchup.home_score);
-    if (own === opponent) return "T";
-    return own > opponent ? "W" : "L";
+    const winnerId = matchupWinner(matchup);
+    if (!winnerId) return "T";
+    return winnerId === franchiseId ? "W" : "L";
   };
 
   const streakKind = outcomeOf(games[0]);

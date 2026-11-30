@@ -28,6 +28,8 @@
  * order so the page stays deterministic.
  */
 
+import { matchupWinner } from "./matchupTiebreak";
+
 export const PLAYOFF_TEAMS = 6;
 export const BYE_SEEDS = 2;
 
@@ -43,7 +45,7 @@ export type SeedingTeam = {
   displayOrder: number;
 };
 
-export type SeedingGame = { homeId: string; awayId: string; homeScore: number; awayScore: number };
+export type SeedingGame = { homeId: string; awayId: string; homeScore: number; awayScore: number; tiebreakWinnerId?: string | null };
 
 export type SeededTeam = SeedingTeam & {
   seed: number;
@@ -63,12 +65,11 @@ const divisionPct = (team: SeedingTeam) => (team.divisionWins + team.divisionLos
 function headToHead(games: SeedingGame[], a: string, b: string): { wins: number; losses: number } {
   let wins = 0, losses = 0;
   for (const game of games) {
-    const aHome = game.homeId === a && game.awayId === b;
-    const aAway = game.awayId === a && game.homeId === b;
-    if (!aHome && !aAway) continue;
-    const aScore = aHome ? game.homeScore : game.awayScore;
-    const bScore = aHome ? game.awayScore : game.homeScore;
-    if (aScore > bScore) wins++; else if (bScore > aScore) losses++;
+    const between = (game.homeId === a && game.awayId === b) || (game.awayId === a && game.homeId === b);
+    if (!between) continue;
+    // A level score was already put through the top-starter rule upstream.
+    const winnerId = matchupWinner({ home_franchise_id: game.homeId, away_franchise_id: game.awayId, home_score: game.homeScore, away_score: game.awayScore, tiebreak_winner_franchise_id: game.tiebreakWinnerId ?? null });
+    if (winnerId === a) wins++; else if (winnerId === b) losses++;
   }
   return { wins, losses };
 }
