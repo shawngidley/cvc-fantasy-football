@@ -28,6 +28,7 @@ import { syncTank01Scores } from "../tank01ScoringSync";
 import { isPlayerLockedForGameStart, getLockedNflTeamsForWeek, isTeamLocked } from "../playerGameLock";
 import { loadEffectiveFutureLineup } from "../plannedLineup";
 import { aggregateDstSeasonStats } from "../dstSeasonAggregation";
+import { legacySeasonStatsFallbackAllowed } from "../seasonStatsFallback";
 import { syncNflTeamSchedules } from "../nflTeamScheduleSync";
 import { syncTank01ActiveRoster } from "../tank01ActiveRosterSync";
 import { LOTTERY_REVEAL_INTERVAL_SECONDS, lotteryCommitment, revealedLotteryCount, reverseLotteryPositions, secureShuffle } from "../rookieDraftLottery";
@@ -199,7 +200,7 @@ async function attachWaiverTiming<T extends { id: string; nfl_team?: string | nu
   });
 }
 
-async function attachSeasonStats<T extends { id: string }>(players: T[], seasonId: string, year?: number, currentSeasonYear?: number): Promise<(T & { seasonStats?: Record<string, number | null> })[]> {
+async function attachSeasonStats<T extends { id: string; position?: string | null }>(players: T[], seasonId: string, year?: number, currentSeasonYear?: number): Promise<(T & { seasonStats?: Record<string, number | null> })[]> {
   if (!players.length) return players;
   // A single .in() clause with up to 1000 player UUIDs (36+ chars each, plus URL
   // encoding) produces a URL long enough that Supabase/PostgREST rejects it outright
@@ -221,7 +222,10 @@ async function attachSeasonStats<T extends { id: string }>(players: T[], seasonI
   } else {
     const currentResults = await Promise.all(batches.map(batch => supabase.from("cvc_season_stats_current").select("player_id, games_played, pass_yds, pass_td, pass_int, rush_att, rush_yds, rush_td, targets, receptions, rec_yds, rec_td, fg_made, xp_made, sacks, def_int, def_td, fantasy_points, fantasy_points_per_game").eq("season_id", seasonId).in("player_id", batch)));
     for (const result of currentResults) for (const row of (result.error ? [] : (result.data ?? []))) byPlayerId.set(row.player_id, row);
-    const missingIds = playerIds.filter(id => !byPlayerId.has(id));
+    // Legacy fallback for players the current table has no row for -- never for a
+    // D/ST, whose legacy totals are raw Tank01 (see seasonStatsFallback.ts).
+    const fallbackEligible = new Set(players.filter(player => legacySeasonStatsFallbackAllowed(player.position)).map(player => player.id));
+    const missingIds = playerIds.filter(id => !byPlayerId.has(id) && fallbackEligible.has(id));
     if (missingIds.length) {
       const missingBatches: string[][] = [];
       for (let index = 0; index < missingIds.length; index += BATCH_SIZE) missingBatches.push(missingIds.slice(index, index + BATCH_SIZE));
