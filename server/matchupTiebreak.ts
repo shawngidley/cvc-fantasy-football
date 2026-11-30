@@ -42,10 +42,17 @@ export async function resolveTiedMatchups(matchups: TiedMatchupInput[]): Promise
 }
 
 /** Attaches tiebreak_winner_franchise_id (and a note) to every final matchup that
- * ended level, so matchupWinner() can decide it. Non-tied matchups pass through. */
+ * ended level, so matchupWinner() can decide it. Non-tied matchups pass through.
+ *
+ * A failed resolve degrades to an unbroken tie rather than propagating. This runs
+ * inside league.overview, whose result backs standings, the schedule, the playoff
+ * picture and the homepage, so letting one scoped read take all of that down -- during
+ * exactly the week people refresh most -- is worse than losing the tiebreak for a
+ * refresh. Without the tiebreak a level matchup counts for neither side, which is how
+ * CVC behaved before the rule existed. */
 export async function withTiebreaks<T extends TiedMatchupInput & { home_score: number | string | null; away_score: number | string | null; result_state?: string | null }>(matchups: T[]): Promise<(T & { tiebreak_winner_franchise_id: string | null; tiebreak_note: string | null })[]> {
   const tied = matchups.filter(matchup => matchup.result_state === "final" && Number(matchup.home_score ?? 0) === Number(matchup.away_score ?? 0));
-  const resolved = await resolveTiedMatchups(tied);
+  const resolved = await resolveTiedMatchups(tied).catch(() => new Map<string, TiedMatchupResolution>());
   return matchups.map(matchup => {
     const resolution = resolved.get(matchup.id);
     return { ...matchup, tiebreak_winner_franchise_id: resolution?.winnerFranchiseId ?? null, tiebreak_note: resolution?.note ?? null };
