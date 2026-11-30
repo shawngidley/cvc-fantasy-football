@@ -8,7 +8,14 @@ const policies = [
   { title: "Protections & Rights", items: ["Existing active contracts remain on the franchise roster until released or expired.", "One franchise designation is available below $10 and one at $10 or above; resulting salary determines the required term.", "Transition tags retain a player for one final year using the prior-season salary basis: under-$10 contracts double, while $10-and-over contracts add $10. The displayed current-season salary is not doubled again.", "Rookie and one waiver matching right are handled through the CVC rights workflow and final-bid match decision."] },
   { title: "Rookie Draft", content: "The rookie event precedes the regular auction. Rookie picks may be bid up to $15, and the original pick owner receives the documented final matching right." },
   { title: "Transactions & Trades", content: "FAAB claims, trade proposals, approvals, awards, cuts, and commissioner resolutions are written to the CVC transaction and audit history." },
-  { title: "Playoffs & Tiebreakers", content: "Division ties use head-to-head, division record, and points scored. Cross-division ties use head-to-head and total points where required; draft order applies the related documented tiebreak logic." },
+  { title: "Playoffs & Tiebreakers", content: "Six teams make the playoffs. Both division winners are the 1 and 2 seeds and get a first-round bye; the next four best records are wild cards, seeds 3 through 6. Tiebreakers are NFL style, decided in division first. The Playoffs tab shows the current seeds and which tiebreaker decided each spot.", items: [
+    "Tie between teams in the same division: 1) head-to-head, 2) division record, 3) points scored.",
+    "Tie between teams in different divisions: 1) head-to-head, 2) points scored.",
+    "Three or more tied teams: head-to-head only counts if one team beat all the others, or lost to all the others. Any time a step separates the group, the remaining teams start over at step 1.",
+    "If two tied teams are from the same division, that tie is settled inside the division first, then the survivor goes up against the other division.",
+    "A tied game goes to the team whose starting lineup had the single highest-scoring player that week.",
+    "Anything the tiebreakers can't settle goes to the commissioner. Draft order uses the related documented tiebreak logic.",
+  ] },
 ];
 
 function value(rule: { value: unknown }) { const n = Number(rule.value); return Number.isFinite(n) ? (Number.isInteger(n) ? String(n) : n.toFixed(2)) : String(rule.value); }
