@@ -1,5 +1,5 @@
 import { computeKickoffUtc } from "@shared/nflKickoff";
-import { calculateCvcFantasyPoints, type Tank01LiveStats } from "@shared/cvcScoring";
+import { calculateCvcFantasyPoints, roundCvcPoints, type Tank01LiveStats } from "@shared/cvcScoring";
 import { getNFLDataAdapter, Tank01NFLDataAdapter, type Tank01BoxScore } from "./nflDataAdapter";
 import { supabase, unwrap } from "./supabase";
 import { resolveSkinForWeek } from "./cvcSkins";
@@ -380,8 +380,8 @@ export async function syncTank01Scores(now = new Date(), forceWeekNumber?: numbe
   }
   const finalizing = shouldFinalizeWeek(games.length, gameStatuses);
   for (const matchup of matchups) {
-    const homeScore = Math.round((franchiseTotals.get(matchup.home_franchise_id) ?? 0) * 100) / 100;
-    const awayScore = Math.round((franchiseTotals.get(matchup.away_franchise_id) ?? 0) * 100) / 100;
+    const homeScore = roundCvcPoints(franchiseTotals.get(matchup.home_franchise_id) ?? 0);
+    const awayScore = roundCvcPoints(franchiseTotals.get(matchup.away_franchise_id) ?? 0);
     const resultState = finalizing ? "final" : "live";
     unwrap(await supabase.from("matchup").update({ home_score: homeScore, away_score: awayScore, result_state: resultState, updated_at: now.toISOString() }).eq("id", matchup.id).select("id").single());
   }

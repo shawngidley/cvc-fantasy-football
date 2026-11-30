@@ -8,7 +8,7 @@ import { useCvcInjuryStatuses } from "@/hooks/useCvcInjuryStatuses";
 import { CvcInjuryBadge } from "@/components/CvcInjuryBadge";
 import { CvcPointsBreakdown } from "@/components/CvcPointsBreakdown";
 import { normalizePlayerName } from "@shared/playerNameMatch";
-import { ruleValue, type CvcScoringRule } from "@shared/cvcScoring";
+import { roundCvcPoints, ruleValue, type CvcScoringRule } from "@shared/cvcScoring";
 import { minutesRemainingInGame, useCvcNFLGameStatus, type NflGameStatusMap } from "@/hooks/useCvcNFLGameStatus";
 import { shortenTeamName } from "@/lib/nflSchedule";
 import { trpc } from "@/lib/trpc";
@@ -155,7 +155,9 @@ export function CvcLiveScoring() {
     if (isPastWeek) return frozenPoints[entry.player.id] ?? null;
     return getCvcLivePoints(live.statLines, entry.player.display_name, entry.player.position, entry.player.nfl_team, rules.data ?? []);
   };
-  const total = (lineup: any[]) => lineup.reduce((sum, entry) => sum + (points(entry) ?? 0), 0);
+  // Rounded the same way the scoring sync rounds a stored matchup score, so the live
+  // total and the stored total print as the same number (see roundCvcPoints).
+  const total = (lineup: any[]) => roundCvcPoints(lineup.reduce((sum, entry) => sum + (points(entry) ?? 0), 0));
   // The headline numbers for a closed week are the stored matchup scores -- the same
   // source the Schedule page reads, so the two pages can no longer disagree.
   const awayTotal = isPastWeek ? Number(selected?.awayScore ?? 0) : total(selectedAway);

@@ -160,3 +160,21 @@ describe("calculateCvcFantasyPointsBreakdown (powers the points-breakdown popup)
     expect(calculateCvcFantasyPoints(undefined, "QB", rules)).toBe(0);
   });
 });
+
+describe("roundCvcPoints", () => {
+  it("makes a lineup sum print the same whichever order the starters were added in", async () => {
+    const { roundCvcPoints } = await import("../shared/cvcScoring");
+    // The same nine two-decimal player lines, added in the order the page walks the
+    // lineup and in the order the scoring sync walks it. Floating point makes one sum
+    // 126.75 and the other 126.74999999999999, which print as 126.8 and 126.7.
+    const pageOrder = [20.35, 15.3, 8.4, 14.2, 10.1, 9.3, 5.0, 12.1, 32];
+    const syncOrder = [12.1, 32, 20.35, 15.3, 8.4, 14.2, 10.1, 9.3, 5.0];
+    const pageSum = pageOrder.reduce((sum, value) => sum + value, 0);
+    const syncSum = syncOrder.reduce((sum, value) => sum + value, 0);
+    expect(pageSum.toFixed(1)).toBe("126.7");
+    expect(syncSum.toFixed(1)).toBe("126.8");
+    expect(roundCvcPoints(pageSum)).toBe(126.75);
+    expect(roundCvcPoints(syncSum)).toBe(126.75);
+    expect(roundCvcPoints(pageSum).toFixed(1)).toBe(roundCvcPoints(syncSum).toFixed(1));
+  });
+});

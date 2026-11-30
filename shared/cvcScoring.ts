@@ -124,8 +124,15 @@ export function calculateCvcFantasyPointsBreakdown(stats: Tank01LiveStats | null
   return items;
 }
 
+/** CVC points are kept to two decimals. Every total (a player's line, a lineup's
+ * score, a stored matchup score) goes through this so the same nine numbers never
+ * add up to 126.75 on the server and 126.74999999999999 in the browser, which print
+ * as 126.8 and 126.7 and made Live Scoring flash one then the other on load. */
+export function roundCvcPoints(points: number): number {
+  return Math.round(points * 100) / 100;
+}
+
 /** Converts a Tank01 player or D/ST stat object with CVC's supplied scoring configuration. */
 export function calculateCvcFantasyPoints(stats: Tank01LiveStats | null | undefined, position: string, rules: CvcScoringRule[]): number {
-  const points = calculateCvcFantasyPointsBreakdown(stats, position, rules).reduce((total, item) => total + item.points, 0);
-  return Math.round(points * 100) / 100;
+  return roundCvcPoints(calculateCvcFantasyPointsBreakdown(stats, position, rules).reduce((total, item) => total + item.points, 0));
 }
