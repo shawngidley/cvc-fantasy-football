@@ -10,8 +10,10 @@
 export const TRADE_DEADLINE_UTC = "2026-11-26T03:00:00.000Z";
 export const TRADE_DEADLINE = new Date(TRADE_DEADLINE_UTC);
 
-/** How long the "deadline has passed" notice stays on the homepage before it goes away. */
-const PASSED_NOTICE_DAYS = 7;
+/** When the "deadline has passed" notice leaves the homepage: the moment the site
+ * flips to Week 13, which is the Week 13 planning-week cutoff, Tuesday Dec 1, 2026 at
+ * 9:00 AM ET (14:00 UTC, EST). Commissioner call, Nov 30 2026. */
+export const TRADE_DEADLINE_BANNER_HIDE_AT = new Date("2026-12-01T14:00:00.000Z");
 
 export function tradeDeadlinePassed(now: Date = new Date()): boolean {
   return now.getTime() >= TRADE_DEADLINE.getTime();
@@ -39,9 +41,9 @@ export function tradeDeadlineCountdown(now: Date = new Date()): TradeDeadlineCou
 }
 
 /** Whether the homepage should show anything about the deadline right now: the
- * countdown while it's ahead, a short "passed" notice for a week after, nothing later. */
+ * countdown while it's ahead, a "passed" notice until Week 13 begins, nothing after. */
 export function shouldShowTradeDeadlineBanner(now: Date = new Date()): boolean {
-  return now.getTime() < TRADE_DEADLINE.getTime() + PASSED_NOTICE_DAYS * 86_400_000;
+  return now.getTime() < TRADE_DEADLINE_BANNER_HIDE_AT.getTime();
 }
 
 export const TRADE_DEADLINE_PASSED_MESSAGE = `The CVC trade deadline (${formatTradeDeadline()}) has passed. Trades can no longer be proposed or accepted this season.`;
