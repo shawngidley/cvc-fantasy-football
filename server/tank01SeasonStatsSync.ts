@@ -78,7 +78,7 @@ export function extractSeasonStats(row: Record<string, unknown>, position: strin
     rush_att: numeric(rushing.carries ?? rushing.rushAtt), rush_yds: numeric(rushing.rushYds), rush_td: numeric(rushing.rushTD),
     targets: numeric(receiving.targets), receptions: numeric(receiving.receptions), rec_yds: numeric(receiving.recYds), rec_td: numeric(receiving.recTD),
     fg_made: numeric(kicking.fgMade), xp_made: numeric(kicking.xpMade),
-    sacks: numeric(defense.sacks), def_int: numeric(defense.defensiveInterceptions), def_td: numeric(defense.defTD ?? defense.defensiveOrSpecialTeamsTds),
+    sacks: numeric(defense.sacks), def_int: numeric(defense.defensiveInterceptions), def_td: numeric(defense.defensiveOrSpecialTeamsTds ?? defense.defTD),
     fantasy_points: fantasyPoints, fantasy_points_per_game: fantasyPointsPerGame,
   };
 }

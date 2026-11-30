@@ -32,7 +32,7 @@ async function foldWeekIntoTotals(adapter: Tank01NFLDataAdapter, week: number, y
         gamesPlayed: current.gamesPlayed + 1,
         sacks: current.sacks + numeric(stats.sacks),
         defInt: current.defInt + numeric(stats.defensiveInterceptions ?? stats.interceptions),
-        defTd: current.defTd + numeric(stats.defTD ?? stats.defensiveOrSpecialTeamsTds),
+        defTd: current.defTd + numeric(stats.defensiveOrSpecialTeamsTds ?? stats.defTD),
         fantasyPoints: current.fantasyPoints + fantasyPoints,
       });
     }
