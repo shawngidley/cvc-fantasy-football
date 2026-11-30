@@ -32,14 +32,37 @@ export type EspnDstTouchdownClass = "interception" | "fumble" | "kick_return" | 
 
 const TEAM_PREFIX = /\b([A-Z]{2,4})-[A-Z]/; // "NE-E.Ponder", "KC-T.Hill"
 
+/** Whether a scoring play is a touchdown at all. ESPN's short play text never says
+ * "touchdown" ("T.J. Watt 0 Yd Fumble Recovery (Chris Boswell Kick)"), and the type
+ * name often doesn't either ("Fumble Recovery (Opp)", "Sack Opp Fumble Recovery"), so
+ * requiring the word dropped real defensive scores: Washington's and Pittsburgh's
+ * recoveries on 2026-11-27 and 11-29 were counted as 0. ESPN's scoringType.name is
+ * the reliable signal when present; otherwise a scoring play counts as a touchdown
+ * unless its text says it was a field goal, extra point, conversion or safety. */
+export function isTouchdownScore(play: EspnScoringPlay): boolean {
+  const scoringType = (play.scoringType?.name ?? play.scoringType?.displayName ?? "").toLowerCase();
+  if (scoringType) return scoringType.includes("touchdown") || scoringType === "td";
+  const type = (play.type?.text ?? "").toLowerCase();
+  const text = (play.text ?? "").toLowerCase();
+  if (/\btouchdown\b/.test(text) || /\btd\b/.test(text) || type.includes("touchdown")) return true;
+  // Everything a scoring play can be other than a touchdown, judged on the text
+  // outside any trailing conversion note.
+  const outsideParens = text.replace(/\([^)]*\)/g, " ");
+  // A return or recovery that is listed as a scoring play is a touchdown, even when
+  // it was a blocked field goal brought back ("return of blocked field goal").
+  if (/\breturn|recover/.test(outsideParens)) return true;
+  const nonTouchdown = /field goal|\bfg\b|extra point|\bpat\b|\bkick\b|two.point|2.pt|conversion|safety/;
+  if (nonTouchdown.test(outsideParens) || nonTouchdown.test(type)) return false;
+  return true;
+}
+
 /** Classifies one scoring play. `possessionTeam` (the offense on that play, when the
  * caller knows it) decides a fumble recovered in the end zone with no return. */
 export function classifyEspnScoringPlay(play: EspnScoringPlay, possessionTeam?: string | null): EspnDstTouchdownClass {
   const type = (play.type?.text ?? "").toLowerCase();
   const text = (play.text ?? "").toLowerCase();
   const scoringTeam = (play.team?.abbreviation ?? "").toUpperCase();
-  const isTouchdown = /\btouchdown\b/.test(text) || /\btd\b/.test(text) || type.includes("touchdown");
-  if (!isTouchdown) return "not_a_touchdown";
+  if (!isTouchdownScore(play)) return "not_a_touchdown";
 
   // A conversion note lives in a trailing parenthetical -- "(Ryan Fitzgerald Kick
   // blocked)", "(J.Slye kick)", "(Drew Stevens PAT Failed)" -- and says nothing about

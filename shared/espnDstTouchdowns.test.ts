@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyDstTouchdownsToDefense, classifyEspnScoringPlay, parseEspnDstTouchdowns } from "./espnDstTouchdowns";
+import { applyDstTouchdownsToDefense, classifyEspnScoringPlay, isTouchdownScore, parseEspnDstTouchdowns } from "./espnDstTouchdowns";
 import { calculateCvcFantasyPoints } from "./cvcScoring";
 
 const dstRules = [
@@ -103,5 +103,42 @@ describe("D/ST touchdowns from ESPN scoring plays replace Tank01's count", () =>
     const counts = parseEspnDstTouchdowns(vikingsFalcons)!;
     const fixed = applyDstTouchdownsToDefense({ defTD: "1", defensiveOrSpecialTeamsTds: "1" }, counts.get("ATL"));
     expect(fixed.defTD).toBe(0);
+  });
+});
+
+describe("a touchdown is recognised without the word 'touchdown' in the play (2026-11-29 misses)", () => {
+  it("Washington's fumbled-kickoff recovery and Pittsburgh's end zone sack-fumble recovery count, from ESPN's short text and types", () => {
+    const washington = {
+      boxscore: { teams: [{ team: { abbreviation: "WSH" } }, { team: { abbreviation: "ARI" } }] },
+      scoringPlays: [
+        { id: "1", type: { text: "Rushing Touchdown" }, scoringType: { name: "touchdown" }, text: "Jacory Croskey-Merritt 5 Yd Rush (Drew Stevens Kick)", team: { abbreviation: "WSH" } },
+        { id: "2", type: { text: "Fumble Recovery (Opp)" }, scoringType: { name: "touchdown" }, text: "Jordan Magee 24 Yd Fumble Recovery (Drew Stevens Kick)", team: { abbreviation: "WSH" } },
+        { id: "3", type: { text: "Field Goal Good" }, scoringType: { name: "field-goal" }, text: "Drew Stevens 52 Yd Field Goal", team: { abbreviation: "WSH" } },
+        { id: "4", type: { text: "Passing Touchdown" }, scoringType: { name: "touchdown" }, text: "Trey McBride 6 Yd pass from Kedon Slovis (Chad Ryland Kick)", team: { abbreviation: "ARI" } },
+      ],
+    };
+    expect(parseEspnDstTouchdowns(washington)!.get("WSH")).toBe(1);
+    expect(parseEspnDstTouchdowns(washington)!.get("ARI")).toBe(0);
+
+    const pittsburgh = {
+      boxscore: { teams: [{ team: { abbreviation: "DEN" } }, { team: { abbreviation: "PIT" } }] },
+      scoringPlays: [
+        { id: "1", type: { text: "Sack Opp Fumble Recovery" }, text: "T.J. Watt 0 Yd Fumble Recovery (Chris Boswell Kick)", team: { abbreviation: "PIT" } },
+        { id: "2", type: { text: "Passing Touchdown" }, text: "DK Metcalf 22 Yd pass from Mason Rudolph (Chris Boswell Kick)", team: { abbreviation: "PIT" } },
+        { id: "3", type: { text: "Safety" }, text: "Jaylen Warren Tackled in End Zone for Safety", team: { abbreviation: "DEN" } },
+        { id: "4", type: { text: "Field Goal Good" }, text: "Wil Lutz 44 Yd Field Goal", team: { abbreviation: "DEN" } },
+        { id: "5", type: { text: "Interception Return Touchdown" }, text: "Jalen Ramsey 36 Yd Interception Return (Chris Boswell Kick)", team: { abbreviation: "PIT" } },
+        { id: "6", type: { text: "Extra Point Good" }, text: "Chris Boswell Kick", team: { abbreviation: "PIT" } },
+      ],
+    };
+    expect(parseEspnDstTouchdowns(pittsburgh)!.get("PIT")).toBe(2);
+    expect(parseEspnDstTouchdowns(pittsburgh)!.get("DEN")).toBe(0);
+  });
+
+  it("still ignores field goals, extra points, conversions and safeties without a scoringType", () => {
+    for (const text of ["Wil Lutz 44 Yd Field Goal", "Chris Boswell Kick", "Two-Point Conversion: Pass", "Jaylen Warren Tackled in End Zone for Safety", "Drew Stevens PAT"]) {
+      expect(isTouchdownScore({ text, team: { abbreviation: "PIT" } })).toBe(false);
+    }
+    expect(isTouchdownScore({ text: "Kyle Dugger 14 Yd return of blocked field goal (Jake Elliott Kick)", team: { abbreviation: "NE" } })).toBe(true);
   });
 });
