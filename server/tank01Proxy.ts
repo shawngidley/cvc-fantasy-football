@@ -58,6 +58,7 @@ const LIVE_ENDPOINT_OFF_WINDOW_TTL_MS: Record<string, number> = {
 // from cache. Official weekly scoring reads Tank01 through nflDataAdapter, bypassing
 // this proxy cache entirely, so a rare next-day stat correction is never blocked by it.
 const FINAL_GAME_TTL_MS = 12 * 60 * 60_000;
+const L1_MAX_TTL_MS = 5 * 60_000;
 
 // Everything else: a flat per-endpoint TTL, no time-of-week awareness needed because
 // these don't carry live in-game data at all.
@@ -141,6 +142,15 @@ export async function writeSharedCache(cacheKey: string, status: number, content
 
 export function __clearTank01ProxyCacheForTests() { responseCache.clear(); }
 
+/** The one way a Tank01 cache key is built, so the browser proxy and the server's own
+ * box-score fetch (nflDataAdapter.getBoxScore writes through to the shared cache)
+ * land on the same row. Params sorted, so insertion order never matters. */
+export function tank01CacheKey(endpoint: string, params: URLSearchParams | Record<string, string>): string {
+  const query = params instanceof URLSearchParams ? new URLSearchParams(params) : new URLSearchParams(params);
+  query.sort();
+  return `${endpoint}?${query.toString()}`;
+}
+
 /**
  * WRC-style server proxy for browser live-score reads. The browser may only
  * request allowlisted Tank01 endpoints and scalar inputs; the provider key is
@@ -163,10 +173,14 @@ export async function proxyTank01Request(req: Request, res: Response): Promise<v
   for (const [key, value] of Object.entries(req.query)) {
     if (typeof value === "string" && key.length <= 64 && value.length <= 256) query.set(key, value);
   }
-  query.sort(); // stable cache key regardless of param insertion order
-  const cacheKey = `${endpoint}?${query.toString()}`;
+  const cacheKey = tank01CacheKey(endpoint, query);
   const ttlMs = resolveCacheTtlMs(endpoint, query);
 
+  // The per-instance L1 never holds a row longer than L1_MAX_TTL_MS even when the
+  // shared TTL is 12 hours: the official sync writes fresh box scores into the shared
+  // L2 every five minutes (nflDataAdapter.getBoxScore), and a long L1 would keep
+  // serving the older copy on this instance regardless.
+  const l1TtlMs = Math.min(ttlMs, L1_MAX_TTL_MS);
   const cached = responseCache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) {
     res.status(cached.status).type(cached.contentType).send(cached.body);
@@ -177,7 +191,7 @@ export async function proxyTank01Request(req: Request, res: Response): Promise<v
   // subsequent same-instance requests skip the Supabase round trip.
   const shared = await readSharedCache(cacheKey, ttlMs);
   if (shared) {
-    responseCache.set(cacheKey, { ...shared, expiresAt: Date.now() + ttlMs });
+    responseCache.set(cacheKey, { ...shared, expiresAt: Date.now() + l1TtlMs });
     res.status(shared.status).type(shared.contentType).send(shared.body);
     return;
   }
@@ -190,7 +204,7 @@ export async function proxyTank01Request(req: Request, res: Response): Promise<v
     const contentType = upstream.headers.get("content-type") ?? "application/json";
     const body = await upstream.text();
     if (upstream.ok) {
-      responseCache.set(cacheKey, { status: upstream.status, contentType, body, expiresAt: Date.now() + ttlMs });
+      responseCache.set(cacheKey, { status: upstream.status, contentType, body, expiresAt: Date.now() + l1TtlMs });
       await writeSharedCache(cacheKey, upstream.status, contentType, body);
     }
     res.status(upstream.status).type(contentType).send(body);

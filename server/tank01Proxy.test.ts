@@ -1,13 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// Keep the shared L2 cache out of these tests -- it's best-effort and every read
-// here should miss so behavior matches the in-memory-only assertions below, without
-// actually touching Supabase.
+// The shared L2 cache as an in-memory table, so these tests cover the real two-level
+// behavior without touching Supabase: the per-instance L1 is capped at a few minutes
+// (so a fresh copy the scoring sync writes into L2 wins), and anything served past
+// that cap comes from L2, never from a second upstream fetch.
+const sharedRows = new Map<string, { status: number; content_type: string; body: string; updated_at: string }>();
 vi.mock("./supabase", () => ({
   supabase: {
     from: () => ({
-      select: () => ({ eq: () => ({ maybeSingle: () => Promise.resolve({ data: null, error: null }) }) }),
-      upsert: () => Promise.resolve({ data: null, error: null }),
+      select: () => ({ eq: (_column: string, key: string) => ({ maybeSingle: () => Promise.resolve({ data: sharedRows.get(key) ?? null, error: null }) }) }),
+      upsert: (row: { cache_key: string; status: number; content_type: string; body: string; updated_at: string }) => { sharedRows.set(row.cache_key, row); return Promise.resolve({ data: null, error: null }); },
     }),
   },
 }));
@@ -33,6 +35,7 @@ function mockReqRes(endpoint: string, query: Record<string, string>) {
 describe("proxyTank01Request caching", () => {
   beforeEach(() => {
     __clearTank01ProxyCacheForTests();
+    sharedRows.clear();
     process.env.TANK01_RAPIDAPI_KEY = "test-key";
     vi.restoreAllMocks();
   });
@@ -121,6 +124,7 @@ describe("resolveCacheTtlMs", () => {
 describe("proxyTank01Request end-to-end: off-window TTL actually gets applied to a live endpoint", () => {
   beforeEach(() => {
     __clearTank01ProxyCacheForTests();
+    sharedRows.clear();
     process.env.TANK01_RAPIDAPI_KEY = "test-key";
     vi.restoreAllMocks();
   });
@@ -231,6 +235,7 @@ describe("resolveCacheTtlMs: post-midnight games stay live (slate date, not raw 
 describe("proxyTank01Request end-to-end: a past-day box score survives far past the live TTL", () => {
   beforeEach(() => {
     __clearTank01ProxyCacheForTests();
+    sharedRows.clear();
     process.env.TANK01_RAPIDAPI_KEY = "test-key";
     vi.restoreAllMocks();
   });
@@ -250,6 +255,55 @@ describe("proxyTank01Request end-to-end: a past-day box score survives far past 
     const second = mockReqRes("getNFLBoxScore", { gameID: "20261003_NE@SEA" });
     await proxyTank01Request(second.req, second.res);
     expect(fetchSpy).toHaveBeenCalledTimes(1); // still cached under the 12h final TTL
+
+    vi.useRealTimers();
+  });
+});
+
+describe("tank01CacheKey", () => {
+  it("builds the same key for the browser's parsed query and the server's own box-score fetch, including an @ in the game id", async () => {
+    const { tank01CacheKey } = await import("./tank01Proxy");
+    const browser = new URLSearchParams("gameID=20261126_KC%40BUF");
+    expect(tank01CacheKey("getNFLBoxScore", browser)).toBe(tank01CacheKey("getNFLBoxScore", { gameID: "20261126_KC@BUF" }));
+    expect(tank01CacheKey("getNFLBoxScore", { gameID: "20261126_KC@BUF" })).toBe("getNFLBoxScore?gameID=20261126_KC%40BUF");
+  });
+});
+
+describe("proxyTank01Request: a fresh box score written by the scoring sync replaces the proxy's copy", () => {
+  beforeEach(() => {
+    __clearTank01ProxyCacheForTests();
+    sharedRows.clear();
+    process.env.TANK01_RAPIDAPI_KEY = "test-key";
+    vi.restoreAllMocks();
+  });
+
+  it("serves the server-written body once the per-instance copy ages out, with no upstream fetch", async () => {
+    const { tank01CacheKey, writeSharedCache } = await import("./tank01Proxy");
+    vi.useFakeTimers();
+    vi.setSystemTime(LIVE_WINDOW_INSTANT);
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue({
+      ok: true, status: 200, headers: { get: () => "application/json" }, text: async () => JSON.stringify({ body: "thursday-copy" }),
+    } as any);
+
+    const first = mockReqRes("getNFLBoxScore", { gameID: "20261003_NE@SEA" });
+    await proxyTank01Request(first.req, first.res);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+
+    // The official scoring sync fetched the same game fresh and wrote it through.
+    vi.setSystemTime(LIVE_WINDOW_INSTANT + 2 * 60_000);
+    await writeSharedCache(tank01CacheKey("getNFLBoxScore", { gameID: "20261003_NE@SEA" }), 200, "application/json", JSON.stringify({ body: "corrected-copy" }));
+
+    // Inside the L1 cap the proxy still serves its own copy...
+    const second = mockReqRes("getNFLBoxScore", { gameID: "20261003_NE@SEA" });
+    await proxyTank01Request(second.req, second.res);
+    expect(second.sendSpy.mock.calls.at(-1)?.[0]).toContain("thursday-copy");
+
+    // ...and past it, the server-written copy, without going upstream.
+    vi.setSystemTime(LIVE_WINDOW_INSTANT + 6 * 60_000);
+    const third = mockReqRes("getNFLBoxScore", { gameID: "20261003_NE@SEA" });
+    await proxyTank01Request(third.req, third.res);
+    expect(third.sendSpy.mock.calls.at(-1)?.[0]).toContain("corrected-copy");
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
 
     vi.useRealTimers();
   });

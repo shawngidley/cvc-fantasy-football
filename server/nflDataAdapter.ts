@@ -3,6 +3,7 @@
  * payload mapping, and refresh scheduling belong behind this contract.
  */
 import { fantasyProsCacheStatus, getFantasyProsPlayerSnapshot } from "./fantasyProsCache";
+import { tank01CacheKey, writeSharedCache } from "./tank01Proxy";
 export type NFLAdapterStatus = {
   provider: string | null;
   configured: boolean;
@@ -104,8 +105,17 @@ export class Tank01NFLDataAdapter implements NFLDataAdapter {
   async getBoxScore(gameId: string) {
     const response = await fetch(`https://${this.host}/getNFLBoxScore?gameID=${encodeURIComponent(gameId)}`, { headers: this.headers(), signal: AbortSignal.timeout(15_000) });
     if (!response.ok) throw new Error(`Tank01 getNFLBoxScore failed with status ${response.status}`);
-    const payload = await response.json() as { body?: Tank01BoxScore; error?: string };
+    const text = await response.text();
+    const payload = JSON.parse(text) as { body?: Tank01BoxScore; error?: string };
     if (payload.error) throw new Error(`Tank01 getNFLBoxScore returned ${payload.error}`);
+    // Write-through to the browser proxy's shared cache, under the exact key the live
+    // scoring page requests. The official sync reads Tank01 fresh every five minutes,
+    // while the browser's copy of a finished game can sit in that cache for up to 12
+    // hours -- which is how the Live page showed a kicker one yard behind the stored
+    // score (2026-11-30). With the sync feeding the cache, the page always shows the
+    // box score the server last scored with, and makes no upstream call of its own.
+    // Best-effort: writeSharedCache swallows its own errors.
+    await writeSharedCache(tank01CacheKey("getNFLBoxScore", { gameID: gameId }), response.status, response.headers.get("content-type") ?? "application/json", text);
     return payload.body ?? {};
   }
 

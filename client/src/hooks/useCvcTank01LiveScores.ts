@@ -207,7 +207,11 @@ export function useCvcTank01LiveScores(week: number | undefined, season: number 
         : fetchEligibleGames.filter(game => isGameCurrentlyLive(game.gameDate, game.gameTime));
       const nextStatLines: LiveStatMap = {};
       await Promise.all(gamesToFetch.map(async game => {
-        const url = `${TANK01_BASE_URL}/getNFLBoxScore?gameID=${encodeURIComponent(game.gameID ?? "")}&fantasyPoints=true&twoPointConversions=2&passYards=.04&passTD=4&passInterceptions=-3&pointsPerReception=1&carries=0&rushYards=.1&rushTD=6&fumbles=-3&receivingYards=.1&receivingTD=6&targets=0&defTD=6&fgMade=0&fgYards=.1&xpMade=1`;
+        // Plain box score, no Tank01 fantasy-point params: CVC scores from the raw stats
+        // and never reads Tank01's computed points, and this exact query is the cache
+        // key the server's own five-minute sync writes through to (nflDataAdapter.
+        // getBoxScore), so the page reads the box score the server last scored with.
+        const url = `${TANK01_BASE_URL}/getNFLBoxScore?gameID=${encodeURIComponent(game.gameID ?? "")}`;
         const response = await fetch(url);
         if (!response.ok) throw new Error(`Tank01 box-score request failed (${response.status})`);
         const payload = await response.json() as {
