@@ -3,6 +3,7 @@ import { remapBidsToCanonicalPlayers } from "./waiverDuplicates";
 import { playerIdentityKey } from "../shared/playerIdentity";
 import { computeFranchiseStandings, describeLossReason, getFaabBalance, MAX_ROSTER_SIZE, rankBidPeriodCandidates, resolveWaiverAssignments, selectFreeAgentCandidates, sortByWorstRecordFirst, type WaiverCandidateBid } from "./waiverRules";
 import { computeNextResolutionTime, nextEasternWeekdayAt, sameEasternDayAt } from "./waiverResolutionTiming";
+import { waiversClosedForSeason } from "../shared/waiverSeasonClose";
 import { hasClearedWaiverHold } from "./waiverHold";
 
 type PendingBid = { id: string; franchise_id: string; player_id: string; drop_player_id: string | null; amount: number; max_players_desired: number; priority: number; bid_group_id: string | null; confirmed_at: string | null; submitted_at: string | null };
@@ -195,6 +196,10 @@ function nextPeriodType(previousPeriodType: "bid" | "free", closesAt: Date): "bi
 }
 
 async function createNextWaiverPeriod(seasonId: string, previousClosesAt: Date, previousPeriodType: "bid" | "free"): Promise<string | null> {
+  // The last period of the season closes and nothing follows it (see
+  // shared/waiverSeasonClose). Checked against the close that just happened, not the
+  // clock, so a late resolver run still ends the season at the same period.
+  if (waiversClosedForSeason(previousClosesAt)) return null;
   const type = nextPeriodType(previousPeriodType, previousClosesAt);
   let opensAt: Date;
   let nextCloses: Date;

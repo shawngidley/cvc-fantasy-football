@@ -13,6 +13,7 @@ import { archiveFantasyProsNews, getArchivedFantasyProsNews, mergeFantasyProsNew
 import { attachFantasyProsPlayerNames } from "../fantasyProsNewsNames";
 import { normalizePlayerName } from "@shared/playerNameMatch";
 import { TRADE_DEADLINE_PASSED_MESSAGE, tradeDeadlinePassed } from "@shared/tradeDeadline";
+import { WAIVER_SEASON_CLOSE_UTC, WAIVERS_CLOSED_MESSAGE, waiversClosedForSeason } from "@shared/waiverSeasonClose";
 import { syncNflTeamAssignments } from "../nflTeamAssignmentSync";
 import { getFaabBalance, MAX_ROSTER_SIZE, nextClaimPriority } from "../waiverRules";
 import { awardFreeAgentClaimNow, loadRosteredIdentityKeys, resolveOpenWaiverPeriod } from "../waiverResolution";
@@ -1542,7 +1543,10 @@ export const leagueRouter = router({
     // The next of the two fixed weekly roster-cut deadlines (Thu 8pm / Sun 12:55pm ET)
     // -- independent of this waiver_period row, just a pure time computation, so it's
     // cheap to piggyback on this already-public, already-cheap query.
-    return { period, nextRosterCutDeadline: nextRosterCutDeadline(new Date()).toISOString() };
+    // Once the wire is closed for the season the page shows that instead of a period,
+    // even if a stray open row exists.
+    const closedForSeason = waiversClosedForSeason();
+    return { period: closedForSeason ? null : period, closedForSeason, waiverSeasonCloseAt: WAIVER_SEASON_CLOSE_UTC, nextRosterCutDeadline: nextRosterCutDeadline(new Date()).toISOString() };
   }),
 
   createWaiverPeriod: protectedProcedure.input(z.object({ label: z.string().min(2).max(100), opensAt: z.string().datetime(), closesAt: z.string().datetime(), periodType: z.enum(["bid", "free"]).default("bid") }).refine(value => new Date(value.closesAt) > new Date(value.opensAt), { message: "A waiver period must close after it opens." })).mutation(async ({ ctx, input }) => {
@@ -1560,6 +1564,7 @@ export const leagueRouter = router({
     const { league, season } = await getCurrentLeagueAndSeason();
     const franchise = unwrap(await supabase.from("franchise").select("id, name").eq("current_owner_id", owner.id).eq("is_active", true).limit(1).maybeSingle());
     if (!franchise) throw new TRPCError({ code: "FORBIDDEN", message: "Only an owner with an active CVC franchise may submit a waiver claim." });
+    if (waiversClosedForSeason()) throw new TRPCError({ code: "PRECONDITION_FAILED", message: WAIVERS_CLOSED_MESSAGE });
     const now = new Date().toISOString();
     const period = unwrap(await supabase.from("waiver_period").select("id, label, period_type").eq("season_id", season.id).eq("status", "open").lte("opens_at", now).gte("closes_at", now).order("closes_at").limit(1).maybeSingle());
     if (!period) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "There is no open CVC waiver period." });
@@ -1672,6 +1677,7 @@ export const leagueRouter = router({
   confirmFreeAgentClaim: protectedProcedure.input(z.object({ bidId: z.string().uuid() })).mutation(async ({ ctx, input }) => {
     const owner = await getOwnerAccess({ openId: ctx.user.openId });
     if (!owner) throw new TRPCError({ code: "FORBIDDEN", message: "A CVC owner session is required to confirm a claim." });
+    if (waiversClosedForSeason()) throw new TRPCError({ code: "PRECONDITION_FAILED", message: WAIVERS_CLOSED_MESSAGE });
     const franchise = unwrap(await supabase.from("franchise").select("id").eq("current_owner_id", owner.id).eq("is_active", true).limit(1).maybeSingle());
     if (!franchise) throw new TRPCError({ code: "FORBIDDEN", message: "Only an owner with an active CVC franchise may confirm a claim." });
     const bid = unwrap(await supabase.from("faab_bid").select("id, franchise_id, status, confirmed_at, period:waiver_period_id(period_type, status)").eq("id", input.bidId).maybeSingle());
