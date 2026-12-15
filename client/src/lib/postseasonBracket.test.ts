@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { computePlayoffPicture, type SeedingTeam } from "@shared/playoffSeeding";
-import { buildPostseasonBracket } from "./postseasonBracket";
+import { buildPostseasonBracket, postseasonByeTeams, postseasonGameLabel } from "./postseasonBracket";
 import { buildPlayoffPicture } from "./playoffPicture";
 
 // Ten teams, records chosen so the seeding needs no tiebreaks: East 1..5, West 6..10.
@@ -116,5 +116,23 @@ describe("buildPlayoffPicture", () => {
     expect(built.seasonOver).toBe(true);
     expect(built.bySeedId.get("w3")?.seed).toBe(6);
     expect(built.bySeedId.get("e2")?.seed).toBe(3);
+  });
+});
+
+describe("postseason labels for the standings cards", () => {
+  it("names each game by week and by who is in it, and nothing in the regular season", () => {
+    expect(postseasonGameLabel(game(14, "e2", "w3", 0, 0, "upcoming"), picture, 14)).toBeNull();
+    expect(postseasonGameLabel(game(15, "e2", "w3", 0, 0, "upcoming"), picture, 14)).toBe("Wild Card");
+    expect(postseasonGameLabel(game(15, "e4", "w5", 0, 0, "upcoming"), picture, 14)).toBe("Toilet Bowl");
+    expect(postseasonGameLabel(game(16, "e1", "w3", 0, 0, "upcoming"), picture, 14)).toBe("Semifinal");
+    expect(postseasonGameLabel(game(16, "e4", "w4", 0, 0, "upcoming"), picture, 14)).toBe("Toilet Bowl Final");
+    expect(postseasonGameLabel(game(17, "e1", "w1", 0, 0, "upcoming"), picture, 14)).toBe("Championship");
+  });
+
+  it("lists the two bye teams in the wild card week only", () => {
+    const week15 = [game(15, "e2", "w3", 0, 0, "upcoming"), game(15, "w2", "e3", 0, 0, "upcoming"), game(15, "e4", "w5", 0, 0, "upcoming"), game(15, "w4", "e5", 0, 0, "upcoming")];
+    expect(postseasonByeTeams(15, week15, picture, 14)).toEqual(["East One", "West One"]);
+    expect(postseasonByeTeams(16, week15, picture, 14)).toEqual([]);
+    expect(postseasonByeTeams(14, week15, picture, 14)).toEqual([]);
   });
 });

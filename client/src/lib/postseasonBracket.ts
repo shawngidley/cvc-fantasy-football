@@ -83,3 +83,23 @@ export function buildPostseasonBracket(picture: PlayoffPicture, matchups: Matchu
     toiletWinner: winnerName(toiletFinal)?.name ?? null,
   };
 }
+
+/** What a postseason game is, for a schedule or standings card: "Wild Card",
+ * "Semifinal", "Championship", "Toilet Bowl" or "Toilet Bowl Final". Null for a
+ * regular-season game or a week that is not part of the postseason. */
+export function postseasonGameLabel(matchup: { home_franchise_id: string; away_franchise_id: string; week?: { week_number?: number | null } | null }, picture: PlayoffPicture, regularWeeks: number): string | null {
+  const week = Number(matchup.week?.week_number);
+  if (!Number.isFinite(week) || week <= regularWeeks) return null;
+  const seedOf = (id: string) => picture.seeds.find(entry => entry.id === id)?.seed ?? Infinity;
+  const playoffGame = seedOf(matchup.home_franchise_id) <= PLAYOFF_TEAMS && seedOf(matchup.away_franchise_id) <= PLAYOFF_TEAMS;
+  const round = week - regularWeeks;
+  if (playoffGame) return round === 1 ? "Wild Card" : round === 2 ? "Semifinal" : round === 3 ? "Championship" : "Playoffs";
+  return round === 1 ? "Toilet Bowl" : round === 2 ? "Toilet Bowl Final" : "Toilet Bowl";
+}
+
+/** Teams with no game in a postseason week because they earned the bye. */
+export function postseasonByeTeams(weekNumber: number | null | undefined, matchups: { home_franchise_id: string; away_franchise_id: string; week?: { week_number?: number | null } | null }[], picture: PlayoffPicture, regularWeeks: number): string[] {
+  if (weekNumber == null || weekNumber !== regularWeeks + 1) return [];
+  const playing = new Set(matchups.filter(m => Number(m.week?.week_number) === weekNumber).flatMap(m => [m.home_franchise_id, m.away_franchise_id]));
+  return picture.seeds.filter(entry => entry.status === "bye" && !playing.has(entry.id)).map(entry => entry.name);
+}
