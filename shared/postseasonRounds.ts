@@ -4,6 +4,7 @@ import type { PlayoffPicture } from "./playoffSeeding";
 /**
  * The next postseason round, derived from the bracket once a round is final.
  *
+ *   Last regular week final -> wild card week: 3 v 6, 4 v 5; toilet bowl 7 v 10, 8 v 9.
  *   Wild card week final  -> semifinals: 1 seed v lowest surviving seed, 2 seed v the
  *                            other; toilet bowl winners meet.
  *   Semifinal week final  -> championship. Semifinal losers are done; the toilet bowl
@@ -15,7 +16,7 @@ import type { PlayoffPicture } from "./playoffSeeding";
  * on is not final yet (the two wild card games for the semifinals, the two semifinals
  * for the championship; a missing toilet bowl simply produces no toilet bowl final).
  */
-export type PostseasonPairing = { homeFranchiseId: string; awayFranchiseId: string; kind: "semifinal" | "championship" | "toilet_bowl_final" };
+export type PostseasonPairing = { homeFranchiseId: string; awayFranchiseId: string; kind: "wild_card" | "toilet_bowl" | "semifinal" | "championship" | "toilet_bowl_final" };
 
 type RoundMatchup = { home_franchise_id: string; away_franchise_id: string; home_score?: number | string | null; away_score?: number | string | null; result_state?: string | null; tiebreak_winner_franchise_id?: string | null; week?: { week_number?: number | null } | null };
 
@@ -29,6 +30,16 @@ const pair = (a: BracketSide, b: BracketSide, kind: PostseasonPairing["kind"]): 
 export function nextPostseasonRound(picture: PlayoffPicture, matchups: RoundMatchup[], regularWeeks: number, finalizedWeek: number): { weekNumber: number; pairings: PostseasonPairing[] } | null {
   const bracket = buildPostseasonBracket(picture, matchups, regularWeeks);
   const round = finalizedWeek - regularWeeks;
+  if (round === 0) {
+    const seed = (n: number): BracketSide | null => { const entry = picture.seeds.find(s => s.seed === n); return entry ? { id: entry.id, name: entry.name, seed: n } : null; };
+    const pairings = [
+      seed(3) && seed(6) ? pair(seed(3)!, seed(6)!, "wild_card") : null,
+      seed(4) && seed(5) ? pair(seed(4)!, seed(5)!, "wild_card") : null,
+      seed(7) && seed(10) ? pair(seed(7)!, seed(10)!, "toilet_bowl") : null,
+      seed(8) && seed(9) ? pair(seed(8)!, seed(9)!, "toilet_bowl") : null,
+    ].filter((p): p is PostseasonPairing => Boolean(p));
+    return pairings.length ? { weekNumber: finalizedWeek + 1, pairings } : null;
+  }
   if (round === 1) {
     const a = winnerOf(bracket.wildCardA), b = winnerOf(bracket.wildCardB);
     if (!a || !b) return null;

@@ -343,22 +343,23 @@ export async function syncTank01Scores(now = new Date(), forceWeekNumber?: numbe
   if (!(adapter instanceof Tank01NFLDataAdapter)) return { status: "skipped", matchupsUpdated: 0, reason: "Tank01 is not configured." };
   const rules = unwrap(await supabase.from("scoring_rule").select("stat_key, value, applies_to_positions").eq("season_id", season.id)) ?? [];
   let matchups = unwrap(await supabase.from("matchup").select("id, home_franchise_id, away_franchise_id").eq("schedule_week_id", week.id)) ?? [];
-  if (!matchups.length) {
-    // A postseason week with no games yet: build them from the previous round if it
-    // is final. This is the retry for round creation, so one failed attempt at
-    // finalize time never leaves the bracket stuck.
-    const previous = weeks.find(item => item.week_number === week.week_number - 1);
-    if (!isRegularSeasonWeek(week.week_number, regularSeasonWeekCount(season)) && previous?.status === "final") {
-      try {
-        const round = await createNextPostseasonRound(season.id, previous.week_number);
-        if (round.created.length) console.info(`[tank01-sync] Created Week ${round.weekNumber} from Week ${previous.week_number}: ${round.created.map(p => p.kind).join(", ")}.`);
+  // A postseason week whose previous week is final: make sure its round exists
+  // (wild card and toilet bowl from the seeding, later rounds from results). Runs
+  // every sync and skips teams already scheduled, so it is both the first attempt
+  // and the retry, and a half-created round is completed rather than doubled.
+  const previous = weeks.find(item => item.week_number === week.week_number - 1);
+  if (!isRegularSeasonWeek(week.week_number, regularSeasonWeekCount(season)) && previous?.status === "final") {
+    try {
+      const round = await createNextPostseasonRound(season.id, previous.week_number);
+      if (round.created.length) {
+        console.info(`[tank01-sync] Created Week ${round.weekNumber} games from Week ${previous.week_number}: ${round.created.map(p => p.kind).join(", ")}.`);
         matchups = unwrap(await supabase.from("matchup").select("id, home_franchise_id, away_franchise_id").eq("schedule_week_id", week.id)) ?? [];
-      } catch (error) {
-        console.error(`[tank01-sync] Could not create Week ${week.week_number} from Week ${previous.week_number}.`, error);
       }
+    } catch (error) {
+      console.error(`[tank01-sync] Could not create Week ${week.week_number} games from Week ${previous.week_number}.`, error);
     }
-    if (!matchups.length) return { status: "skipped", matchupsUpdated: 0, reason: "The CVC week has no matchups." };
   }
+  if (!matchups.length) return { status: "skipped", matchupsUpdated: 0, reason: "The CVC week has no matchups." };
   const franchiseIds = Array.from(new Set(matchups.flatMap(item => [item.home_franchise_id, item.away_franchise_id])));
   const alreadySnapshotted = unwrap(await supabase.from("weekly_lineup_snapshot").select("id").eq("schedule_week_id", week.id).limit(1)) ?? [];
   if (!alreadySnapshotted.length) await promotePlannedLineupForWeek(season.id, week.id, week.week_number, franchiseIds);

@@ -26,6 +26,17 @@ describe("nextPostseasonRound", () => {
     game(15, "w4", "e5", 70, 90),   // toilet: 9 wins
   ];
 
+  it("after the last regular-season week: the wild card games and the toilet bowl from the seeding, higher seed home", () => {
+    const next = nextPostseasonRound(picture, [], 14, 14)!;
+    expect(next.weekNumber).toBe(15);
+    expect(next.pairings).toEqual([
+      { homeFranchiseId: "e2", awayFranchiseId: "w3", kind: "wild_card" },
+      { homeFranchiseId: "w2", awayFranchiseId: "e3", kind: "wild_card" },
+      { homeFranchiseId: "e4", awayFranchiseId: "w5", kind: "toilet_bowl" },
+      { homeFranchiseId: "w4", awayFranchiseId: "e5", kind: "toilet_bowl" },
+    ]);
+  });
+
   it("after the wild card week: 1 seed v lowest survivor, 2 seed v the other, toilet bowl winners meet, higher seed home", () => {
     const next = nextPostseasonRound(picture, wildCard, 14, 15)!;
     expect(next.weekNumber).toBe(16);
@@ -53,10 +64,10 @@ describe("nextPostseasonRound", () => {
     expect(next.pairings).toEqual([{ homeFranchiseId: "e1", awayFranchiseId: "w2", kind: "championship" }]);
   });
 
-  it("after the championship, and after any regular-season week: nothing", () => {
+  it("after the championship, and after an earlier regular-season week: nothing", () => {
     const all = [...wildCard, game(16, "e1", "w3", 100, 90), game(16, "w1", "w2", 80, 99), game(17, "e1", "w2", 130, 120)];
     expect(nextPostseasonRound(picture, all, 14, 17)).toBeNull();
-    expect(nextPostseasonRound(picture, all, 14, 14)).toBeNull();
+    expect(nextPostseasonRound(picture, all, 14, 13)).toBeNull();
   });
 });
 

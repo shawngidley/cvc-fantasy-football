@@ -19,13 +19,20 @@ const ROUND_LABELS: Record<number, string> = { 1: "Wild Card", 2: "Semifinals", 
 export async function createNextPostseasonRound(seasonId: string, finalizedWeekNumber: number): Promise<PostseasonRoundResult> {
   const season = unwrap(await supabase.from("season").select("id, regular_season_weeks").eq("id", seasonId).maybeSingle());
   const regularWeeks = regularSeasonWeekCount(season);
-  if (isRegularSeasonWeek(finalizedWeekNumber, regularWeeks)) return { weekNumber: null, created: [], skipped: [], reason: "Regular-season week; no round to create." };
+  if (finalizedWeekNumber < regularWeeks) return { weekNumber: null, created: [], skipped: [], reason: "Regular-season week; no round to create." };
 
   const franchises = unwrap(await supabase.from("franchise").select("id, name, division_name, display_order").eq("is_active", true)) ?? [];
-  const weeks = unwrap(await supabase.from("schedule_week").select("id, week_number, label").eq("season_id", seasonId).order("week_number")) ?? [];
+  const weeks = unwrap(await supabase.from("schedule_week").select("id, week_number, label, status").eq("season_id", seasonId).order("week_number")) ?? [];
   const weekIds = weeks.map(week => week.id);
   if (!weekIds.length) return { weekNumber: null, created: [], skipped: [], reason: "No schedule weeks." };
   const weekById = new Map(weeks.map(week => [week.id, week]));
+  // The wild card round comes from the seeding, so it needs every regular-season
+  // week final; a later round needs only its own previous week, checked by the
+  // pairing logic from the games themselves.
+  if (finalizedWeekNumber === regularWeeks) {
+    const regularWeeksRows = weeks.filter(week => isRegularSeasonWeek(week.week_number, regularWeeks));
+    if (regularWeeksRows.length < regularWeeks || regularWeeksRows.some(week => week.status !== "final")) return { weekNumber: null, created: [], skipped: [], reason: "The regular season is not final yet." };
+  }
   const rawMatchups = unwrap(await supabase.from("matchup").select("id, schedule_week_id, home_franchise_id, away_franchise_id, home_score, away_score, result_state").in("schedule_week_id", weekIds)) ?? [];
   const matchups = (await withTiebreaks(rawMatchups)).map(matchup => ({ ...matchup, week: { week_number: weekById.get(matchup.schedule_week_id)?.week_number ?? null } }));
 
@@ -45,7 +52,7 @@ export async function createNextPostseasonRound(seasonId: string, finalizedWeekN
   let targetWeek = weeks.find(week => week.week_number === next.weekNumber);
   if (!targetWeek) {
     const label = `Week ${next.weekNumber} · ${ROUND_LABELS[next.weekNumber - regularWeeks] ?? "Playoffs"}`;
-    const inserted = unwrap(await supabase.from("schedule_week").insert({ season_id: seasonId, week_number: next.weekNumber, label, status: "upcoming" }).select("id, week_number, label").single());
+    const inserted = unwrap(await supabase.from("schedule_week").insert({ season_id: seasonId, week_number: next.weekNumber, label, status: "upcoming" }).select("id, week_number, label, status").single());
     if (!inserted) throw new Error(`Could not create schedule week ${next.weekNumber}.`);
     targetWeek = inserted;
   }
