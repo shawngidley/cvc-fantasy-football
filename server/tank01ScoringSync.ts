@@ -10,6 +10,7 @@ import { applyKickerEventsToKicking, getKickerEventsForPlayer, parseEspnKickerEv
 import { applyDstTouchdownsToDefense, parseEspnDstTouchdowns } from "@shared/espnDstTouchdowns";
 import { listGamesForWeekForCron } from "./tank01ScheduleCache";
 import { isRegularSeasonWeek, regularSeasonWeekCount } from "../shared/regularSeason";
+import { createNextPostseasonRound } from "./postseasonRounds";
 import { persistWeeklyStats, refreshSeasonStatsCurrent, type WeeklyStatPlayer } from "./cvcPlayerWeeklyStats";
 
 export { normalizeTeam };
@@ -396,6 +397,18 @@ export async function syncTank01Scores(now = new Date(), forceWeekNumber?: numbe
     if (isRegularSeasonWeek(week.week_number, regularSeasonWeeks)) {
       const isLastWeek = week.week_number === regularSeasonWeeks;
       await resolveSkinForWeek({ seasonId: season.id, weekNumber: week.week_number, isLastWeek, matchups, franchiseTotals, snapshots, statLines, rules, force: forceWeekNumber !== undefined });
+    }
+    else {
+      // A playoff week just went final: schedule the next round from the bracket
+      // (semifinals and toilet bowl final after the wild card week, the championship
+      // after the semifinals). Never lets a failure here undo the finalized scores.
+      try {
+        const round = await createNextPostseasonRound(season.id, week.week_number);
+        if (round.created.length) console.info(`[tank01-sync] Created Week ${round.weekNumber}: ${round.created.map(p => p.kind).join(", ")}.`);
+        else console.info(`[tank01-sync] No postseason round created after Week ${week.week_number}: ${round.reason ?? "already scheduled"}.`);
+      } catch (error) {
+        console.error(`[tank01-sync] Could not create the next postseason round after Week ${week.week_number}.`, error);
+      }
     }
     const ELIGIBLE_STAT_POSITIONS = ["QB", "RB", "WR", "TE", "K", "DST"];
     let fullPlayerPoolQuery = supabase.from("player").select("id, display_name, position, nfl_team").neq("provider", "placeholder").in("position", ELIGIBLE_STAT_POSITIONS);

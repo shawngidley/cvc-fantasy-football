@@ -15,6 +15,7 @@ import { normalizePlayerName } from "@shared/playerNameMatch";
 import { TRADE_DEADLINE_PASSED_MESSAGE, tradeDeadlinePassed } from "@shared/tradeDeadline";
 import { WAIVER_SEASON_CLOSE_UTC, WAIVERS_CLOSED_MESSAGE, waiversClosedForSeason } from "@shared/waiverSeasonClose";
 import { isRegularSeasonWeek, regularSeasonWeekCount } from "@shared/regularSeason";
+import { computeSeasonRecords } from "@shared/seasonRecords";
 import { syncNflTeamAssignments } from "../nflTeamAssignmentSync";
 import { getFaabBalance, MAX_ROSTER_SIZE, nextClaimPriority } from "../waiverRules";
 import { awardFreeAgentClaimNow, loadRosteredIdentityKeys, resolveOpenWaiverPeriod } from "../waiverResolution";
@@ -281,7 +282,6 @@ export const leagueRouter = router({
     const teamById = new Map(franchiseRows.map(franchise => [franchise.id, franchise]));
     const weekById = new Map(weekRows.map(week => [week.id, week]));
 
-    const franchiseStats = new Map(franchiseRows.map(franchise => [franchise.id, { wins: 0, losses: 0, pointsFor: 0, pointsAgainst: 0, divisionWins: 0, divisionLosses: 0 }]));
     // Records, points, streaks and head-to-head are regular-season only. Playoff and
     // toilet bowl games (weeks past regular_season_weeks) are still returned in
     // `matchups` for the schedule and bracket, but never change a standing.
@@ -293,15 +293,8 @@ export const leagueRouter = router({
     // rather than per franchise. A matchup whose week is somehow missing falls back to
     // -1, sorting it oldest instead of producing NaN and destabilising the sort.
     const finalMatchupsWithWeek = finalMatchups.map(matchup => ({ ...matchup, week_number: weekById.get(matchup.schedule_week_id)?.week_number ?? -1 }));
-    finalMatchups.forEach(matchup => {
-      const home = franchiseStats.get(matchup.home_franchise_id); const away = franchiseStats.get(matchup.away_franchise_id);
-      if (!home || !away) return;
-      const homeScore = Number(matchup.home_score); const awayScore = Number(matchup.away_score); const sameDivision = teamById.get(matchup.home_franchise_id)?.division_name === teamById.get(matchup.away_franchise_id)?.division_name;
-      home.pointsFor += homeScore; home.pointsAgainst += awayScore; away.pointsFor += awayScore; away.pointsAgainst += homeScore;
-      const winnerId = matchupWinner(matchup);
-      if (winnerId === matchup.home_franchise_id) { home.wins += 1; away.losses += 1; if (sameDivision) { home.divisionWins += 1; away.divisionLosses += 1; } }
-      if (winnerId === matchup.away_franchise_id) { away.wins += 1; home.losses += 1; if (sameDivision) { away.divisionWins += 1; home.divisionLosses += 1; } }
-    });
+    // Same arithmetic the server's playoff-round creation uses (shared/seasonRecords).
+    const franchiseStats = computeSeasonRecords(franchiseRows, finalMatchups);
     const divisionLeaders = new Map<string, { wins: number; losses: number }>();
     franchiseRows.forEach(franchise => { const stats = franchiseStats.get(franchise.id)!; const key = franchise.division_name ?? "Unassigned"; const leader = divisionLeaders.get(key); if (!leader || stats.wins > leader.wins || (stats.wins === leader.wins && stats.losses < leader.losses)) divisionLeaders.set(key, stats); });
     const franchisesWithRecord = franchiseRows.map(franchise => {

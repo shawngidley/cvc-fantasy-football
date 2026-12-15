@@ -27,7 +27,7 @@ import { CvcDraftRecap } from "@/components/CvcDraftRecap";
 import { TeamLogo } from "@/components/TeamLogo";
 import { selectCvcStandingsMatchup } from "@/lib/cvcStandingsMatchup";
 import { buildPlayoffPicture, playoffStatusLabel, playoffStatusTone } from "@/lib/playoffPicture";
-import { postseasonByeTeams, postseasonGameLabel } from "@/lib/postseasonBracket";
+import { postseasonByeTeams, postseasonGameLabel } from "@shared/postseasonBracket";
 import { CvcInjuryReport, CvcMyTeamNews } from "@/components/CvcInjuryAndNewsPanels";
 import { Activity, ArrowRight, BadgeDollarSign, BookOpen, CalendarDays, ChevronRight, ClipboardList, Crown, FileText, Gavel, ListFilter, MessageSquarePlus, Newspaper, Plus, Radio, ReceiptText, Scale, Settings2, ShieldCheck, Trophy, Upload, UsersRound, WalletCards } from "lucide-react";
 import { useMemo, useState } from "react";

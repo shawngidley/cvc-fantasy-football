@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { computePlayoffPicture, type SeedingTeam } from "@shared/playoffSeeding";
-import { buildPostseasonBracket, postseasonByeTeams, postseasonGameLabel } from "./postseasonBracket";
+import { buildPostseasonBracket, postseasonByeTeams, postseasonGameLabel } from "@shared/postseasonBracket";
 import { buildPlayoffPicture } from "./playoffPicture";
 
 // Ten teams, records chosen so the seeding needs no tiebreaks: East 1..5, West 6..10.

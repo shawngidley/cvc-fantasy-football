@@ -4,7 +4,7 @@ import { trpc } from "@/lib/trpc";
 import { TeamLogo } from "@/components/TeamLogo";
 import { BYE_SEEDS, PLAYOFF_TEAMS } from "@shared/playoffSeeding";
 import { buildPlayoffPicture, playoffStatusLabel as statusLabel, playoffStatusTone as statusTone } from "@/lib/playoffPicture";
-import { buildPostseasonBracket } from "@/lib/postseasonBracket";
+import { buildPostseasonBracket } from "@shared/postseasonBracket";
 
 type BracketSide = { name: string; score?: number | null; winner?: boolean; seed?: number | null };
 type BracketMatch = { first: BracketSide; second: BracketSide; state?: string | null };

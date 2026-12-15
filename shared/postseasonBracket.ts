@@ -1,5 +1,5 @@
-import { matchupWinner } from "@shared/matchupTiebreak";
-import { PLAYOFF_TEAMS, type PlayoffPicture } from "@shared/playoffSeeding";
+import { matchupWinner } from "./matchupTiebreak";
+import { PLAYOFF_TEAMS, type PlayoffPicture } from "./playoffSeeding";
 
 /**
  * The postseason bracket drawn from the real matchup rows, with seeding as the
@@ -16,7 +16,7 @@ import { PLAYOFF_TEAMS, type PlayoffPicture } from "@shared/playoffSeeding";
  * year's draft.
  */
 
-export type BracketSide = { name: string; score?: number | null; winner?: boolean; seed?: number | null };
+export type BracketSide = { id?: string; name: string; score?: number | null; winner?: boolean; seed?: number | null };
 export type BracketMatch = { first: BracketSide; second: BracketSide; state?: string | null };
 
 export type PostseasonBracket = {
@@ -36,13 +36,13 @@ const placeholder = (name: string): BracketSide => ({ name });
 export function buildPostseasonBracket(picture: PlayoffPicture, matchups: MatchupRow[], regularWeeks: number): PostseasonBracket {
   const seedById = new Map(picture.seeds.map(entry => [entry.id, entry]));
   const bySeed = (seed: number) => picture.seeds.find(entry => entry.seed === seed) ?? null;
-  const sideFor = (seed: number): BracketSide => { const entry = bySeed(seed); return entry ? { name: entry.name, seed } : placeholder(`Seed ${seed}`); };
+  const sideFor = (seed: number): BracketSide => { const entry = bySeed(seed); return entry ? { id: entry.id, name: entry.name, seed } : placeholder(`Seed ${seed}`); };
 
   const weekGames = (week: number) => matchups.filter(m => Number(m.week?.week_number) === week);
   const isPlayoffTeam = (id: string) => (seedById.get(id)?.seed ?? Infinity) <= PLAYOFF_TEAMS;
   const toMatch = (row: MatchupRow): BracketMatch => {
     const winnerId = row.result_state === "final" ? matchupWinner({ home_franchise_id: row.home_franchise_id, away_franchise_id: row.away_franchise_id, home_score: Number(row.home_score ?? 0), away_score: Number(row.away_score ?? 0), tiebreak_winner_franchise_id: row.tiebreak_winner_franchise_id ?? null }) : null;
-    const side = (id: string, score: number | string | null | undefined): BracketSide => ({ name: seedById.get(id)?.name ?? "TBD", seed: seedById.get(id)?.seed ?? null, score: Number(score ?? 0), winner: winnerId === id });
+    const side = (id: string, score: number | string | null | undefined): BracketSide => ({ id, name: seedById.get(id)?.name ?? "TBD", seed: seedById.get(id)?.seed ?? null, score: Number(score ?? 0), winner: winnerId === id });
     // Better seed listed first, like the placeholders.
     const home = side(row.home_franchise_id, row.home_score); const away = side(row.away_franchise_id, row.away_score);
     const [first, second] = (home.seed ?? 99) <= (away.seed ?? 99) ? [home, away] : [away, home];
@@ -65,15 +65,15 @@ export function buildPostseasonBracket(picture: PlayoffPicture, matchups: Matchu
   const survivors = [winnerName(wildCardA), winnerName(wildCardB)].filter((side): side is BracketSide => Boolean(side)).sort((a, b) => (a.seed ?? 99) - (b.seed ?? 99));
   const lowestSurvivor = survivors.length === 2 ? survivors[1] : null;
   const highestSurvivor = survivors.length === 2 ? survivors[0] : null;
-  const semifinalA = semifinalGames.find(m => hasSeed(m, 1)) ?? { first: { ...sideFor(1), name: `${sideFor(1).name} (bye)` }, second: lowestSurvivor ? { name: lowestSurvivor.name, seed: lowestSurvivor.seed } : placeholder("Lowest remaining seed") };
-  const semifinalB = semifinalGames.find(m => hasSeed(m, 2)) ?? { first: { ...sideFor(2), name: `${sideFor(2).name} (bye)` }, second: highestSurvivor ? { name: highestSurvivor.name, seed: highestSurvivor.seed } : placeholder("Highest remaining seed") };
+  const semifinalA = semifinalGames.find(m => hasSeed(m, 1)) ?? { first: { ...sideFor(1), name: `${sideFor(1).name} (bye)` }, second: lowestSurvivor ? { id: lowestSurvivor.id, name: lowestSurvivor.name, seed: lowestSurvivor.seed } : placeholder("Lowest remaining seed") };
+  const semifinalB = semifinalGames.find(m => hasSeed(m, 2)) ?? { first: { ...sideFor(2), name: `${sideFor(2).name} (bye)` }, second: highestSurvivor ? { id: highestSurvivor.id, name: highestSurvivor.name, seed: highestSurvivor.seed } : placeholder("Highest remaining seed") };
   const finalistA = winnerName(semifinalA), finalistB = winnerName(semifinalB);
-  const championship = championshipGames[0] ?? { first: finalistA ? { name: finalistA.name, seed: finalistA.seed } : placeholder("Semifinal A winner"), second: finalistB ? { name: finalistB.name, seed: finalistB.seed } : placeholder("Semifinal B winner") };
+  const championship = championshipGames[0] ?? { first: finalistA ? { id: finalistA.id, name: finalistA.name, seed: finalistA.seed } : placeholder("Semifinal A winner"), second: finalistB ? { id: finalistB.id, name: finalistB.name, seed: finalistB.seed } : placeholder("Semifinal B winner") };
 
   const toiletA = toiletRoundOne.find(m => hasSeed(m, 7)) ?? { first: sideFor(7), second: sideFor(10) };
   const toiletB = toiletRoundOne.find(m => hasSeed(m, 8)) ?? { first: sideFor(8), second: sideFor(9) };
   const toiletWinnerA = winnerName(toiletA), toiletWinnerB = winnerName(toiletB);
-  const toiletFinal = toiletFinals[0] ?? { first: toiletWinnerA ? { name: toiletWinnerA.name, seed: toiletWinnerA.seed } : placeholder("Toilet Bowl A winner"), second: toiletWinnerB ? { name: toiletWinnerB.name, seed: toiletWinnerB.seed } : placeholder("Toilet Bowl B winner") };
+  const toiletFinal = toiletFinals[0] ?? { first: toiletWinnerA ? { id: toiletWinnerA.id, name: toiletWinnerA.name, seed: toiletWinnerA.seed } : placeholder("Toilet Bowl A winner"), second: toiletWinnerB ? { id: toiletWinnerB.id, name: toiletWinnerB.name, seed: toiletWinnerB.seed } : placeholder("Toilet Bowl B winner") };
 
   const weekLabel = (n: number) => `Week ${n}`;
   return {
