@@ -89,6 +89,24 @@ describe("buildPlayoffPicture", () => {
     expect(built.seasonOver).toBe(false);
   });
 
+  it("never lets a playoff result reseed two teams that finished tied", () => {
+    // East Two and West Three both 9-5 and never met in the regular season (weekOf
+    // pairs e2 with w2 and e3 with w3), so the cross-division tie goes to points
+    // scored and East Two is the 3 seed. A Week 15 win by West Three would flip that
+    // on head-to-head if the guard let the game count.
+    const tied = teams.map(t => (t.id === "w3" ? { ...t, wins: 9, losses: 5 } : t));
+    const franchises = tied.map(franchise);
+    const allRegular = Array.from({ length: 14 }, (_, i) => weekOf(i + 1, "final")).flat();
+    const upset = { home_franchise_id: "w3", away_franchise_id: "e2", home_score: 120, away_score: 80, result_state: "final", week: { week_number: 15 } };
+    const before = buildPlayoffPicture({ ...base, franchises, matchups: allRegular })!;
+    const after = buildPlayoffPicture({ ...base, franchises, matchups: [...allRegular, upset] })!;
+    expect(before.bySeedId.get("e2")?.seed).toBe(3);
+    expect(before.bySeedId.get("w3")?.seed).toBe(4);
+    expect(after.bySeedId.get("e2")?.seed).toBe(3);
+    expect(after.bySeedId.get("w3")?.seed).toBe(4);
+    expect(after.bySeedId.get("w3")?.tiebreak ?? "").not.toContain("head-to-head");
+  });
+
   it("does not count playoff weeks toward the regular season or its seeding games", () => {
     const allRegular = Array.from({ length: 14 }, (_, i) => weekOf(i + 1, "final")).flat();
     // An upset in the wild card round must not reseed: the 6 seed beating the 3 seed stays the 6 seed.
