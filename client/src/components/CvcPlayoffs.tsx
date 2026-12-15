@@ -2,7 +2,8 @@ import { useMemo } from "react";
 import { Trophy } from "lucide-react";
 import { trpc } from "@/lib/trpc";
 import { TeamLogo } from "@/components/TeamLogo";
-import { BYE_SEEDS, PLAYOFF_TEAMS, computePlayoffPicture, type SeededTeam, type SeedingGame, type SeedingTeam } from "@shared/playoffSeeding";
+import { BYE_SEEDS, PLAYOFF_TEAMS } from "@shared/playoffSeeding";
+import { buildPlayoffPicture, playoffStatusLabel as statusLabel, playoffStatusTone as statusTone } from "@/lib/playoffPicture";
 
 function BracketGame({ title, week, first, second, championship = false }: { title: string; week: string; first: string; second: string; championship?: boolean }) {
   return <section className="overflow-hidden rounded-xl border border-white/10 bg-white text-cvc-deep shadow-[0_8px_24px_rgba(0,0,0,0.16)]"><div className={championship ? "flex items-center gap-2 bg-gradient-to-r from-[#dcae37] to-[#f3cd65] px-4 py-2.5" : "border-b-4 border-cvc-accent bg-[#123040] px-4 py-2.5 text-white"}>{championship ? <Trophy size={16}/> : null}<p className="font-display text-sm uppercase tracking-[0.08em]">{title} <span className="text-xs font-sans font-semibold opacity-70">— {week}</span></p></div><div className="px-4 py-2">{[first, second].map((name, index) => <div key={`${index}-${name}`} className={index ? "flex items-center justify-between py-2" : "flex items-center justify-between border-b border-slate-200 py-2"}><span className="text-sm font-semibold">{name}</span><span className="font-display text-lg text-slate-400">—</span></div>)}</div></section>;
@@ -11,29 +12,17 @@ function BracketGame({ title, week, first, second, championship = false }: { tit
 function Round({ title, children }: { title: string; children: React.ReactNode }) { return <section><p className="mb-3 text-center font-display text-sm uppercase tracking-[0.1em] text-white/85">{title}</p><div className="space-y-4">{children}</div></section>; }
 function Connector() { return <div className="hidden items-center justify-center pt-20 text-2xl text-white/40 lg:flex">→</div>; }
 
-const statusLabel = (entry: SeededTeam) => entry.status === "bye" ? "Bye" : entry.status === "wild_card" ? "Wild card" : "Out";
-const statusTone = (entry: SeededTeam) => entry.status === "bye" ? "bg-[#dcae37] text-cvc-deep" : entry.status === "wild_card" ? "bg-emerald-700 text-white" : "bg-slate-200 text-slate-600";
 
 export function CvcPlayoffs() {
   const overview = trpc.league.overview.useQuery(undefined, { refetchInterval: 60_000 });
-  const picture = useMemo(() => {
-    const data = overview.data;
-    if (!data?.franchises?.length) return null;
-    const teams: SeedingTeam[] = data.franchises.map((franchise: any) => {
-      const [divisionWins, divisionLosses] = String(franchise.divisionRecord ?? "0–0").split(/[–-]/).map((value: string) => Number(value) || 0);
-      return { id: franchise.id, name: franchise.name, division: franchise.division_name ?? "Unassigned", wins: Number(franchise.wins ?? 0), losses: Number(franchise.losses ?? 0), pointsFor: Number(franchise.pointsFor ?? 0), divisionWins, divisionLosses, displayOrder: Number(franchise.display_order ?? 0) };
-    });
-    const games: SeedingGame[] = (data.matchups ?? []).filter((matchup: any) => matchup.result_state === "final").map((matchup: any) => ({ homeId: matchup.home_franchise_id, awayId: matchup.away_franchise_id, homeScore: Number(matchup.home_score ?? 0), awayScore: Number(matchup.away_score ?? 0), tiebreakWinnerId: matchup.tiebreak_winner_franchise_id ?? null }));
-    return computePlayoffPicture(teams, games);
-  }, [overview.data]);
+  const built = useMemo(() => buildPlayoffPicture(overview.data), [overview.data]);
+  const picture = built?.picture ?? null;
 
   if (overview.isLoading) return <div className="rounded-xl border border-dashed border-white/20 bg-white/5 p-7 text-center text-sm text-slate-300">Loading CVC playoff picture…</div>;
-  if (overview.error || !overview.data?.season || !picture) return <div className="rounded-xl border border-dashed border-white/20 bg-white/5 p-7 text-center text-sm text-slate-300">CVC playoff picture is not available yet.</div>;
+  if (overview.error || !overview.data?.season || !picture || !built) return <div className="rounded-xl border border-dashed border-white/20 bg-white/5 p-7 text-center text-sm text-slate-300">CVC playoff picture is not available yet.</div>;
 
   const season = overview.data.season;
-  const regularWeeks = Number(season.regular_season_weeks ?? 14);
-  const finalWeeks = new Set((overview.data.matchups ?? []).filter((m: any) => m.result_state === "final").map((m: any) => m.week?.week_number)).size;
-  const seasonOver = finalWeeks >= regularWeeks;
+  const { regularWeeks, finalWeeks, seasonOver } = built;
   const franchiseById = new Map((overview.data.franchises as any[]).map(franchise => [franchise.id, franchise]));
   const seedName = (seed: number) => { const entry = picture.seeds.find(s => s.seed === seed); return entry ? `${seed}. ${entry.name}` : `Seed ${seed}`; };
   const wildCardWeek = `Week ${regularWeeks + 1}`;
