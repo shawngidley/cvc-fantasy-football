@@ -4,9 +4,16 @@ import { trpc } from "@/lib/trpc";
 import { TeamLogo } from "@/components/TeamLogo";
 import { BYE_SEEDS, PLAYOFF_TEAMS } from "@shared/playoffSeeding";
 import { buildPlayoffPicture, playoffStatusLabel as statusLabel, playoffStatusTone as statusTone } from "@/lib/playoffPicture";
+import { buildPostseasonBracket } from "@/lib/postseasonBracket";
 
-function BracketGame({ title, week, first, second, championship = false }: { title: string; week: string; first: string; second: string; championship?: boolean }) {
-  return <section className="overflow-hidden rounded-xl border border-white/10 bg-white text-cvc-deep shadow-[0_8px_24px_rgba(0,0,0,0.16)]"><div className={championship ? "flex items-center gap-2 bg-gradient-to-r from-[#dcae37] to-[#f3cd65] px-4 py-2.5" : "border-b-4 border-cvc-accent bg-[#123040] px-4 py-2.5 text-white"}>{championship ? <Trophy size={16}/> : null}<p className="font-display text-sm uppercase tracking-[0.08em]">{title} <span className="text-xs font-sans font-semibold opacity-70">— {week}</span></p></div><div className="px-4 py-2">{[first, second].map((name, index) => <div key={`${index}-${name}`} className={index ? "flex items-center justify-between py-2" : "flex items-center justify-between border-b border-slate-200 py-2"}><span className="text-sm font-semibold">{name}</span><span className="font-display text-lg text-slate-400">—</span></div>)}</div></section>;
+type BracketSide = { name: string; score?: number | null; winner?: boolean; seed?: number | null };
+type BracketMatch = { first: BracketSide; second: BracketSide; state?: string | null };
+
+const scoreText = (side: BracketSide, state?: string | null) => (state === "final" || state === "live") && typeof side.score === "number" ? side.score.toFixed(1) : "—";
+
+function BracketGame({ title, week, match, championship = false, toilet = false }: { title: string; week: string; match: BracketMatch; championship?: boolean; toilet?: boolean }) {
+  const header = championship ? "flex items-center gap-2 bg-gradient-to-r from-[#dcae37] to-[#f3cd65] px-4 py-2.5" : toilet ? "border-b-4 border-slate-400 bg-[#3b3f46] px-4 py-2.5 text-white" : "border-b-4 border-cvc-accent bg-[#123040] px-4 py-2.5 text-white";
+  return <section className="overflow-hidden rounded-xl border border-white/10 bg-white text-cvc-deep shadow-[0_8px_24px_rgba(0,0,0,0.16)]"><div className={header}>{championship ? <Trophy size={16}/> : null}<p className="font-display text-sm uppercase tracking-[0.08em]">{title} <span className="text-xs font-sans font-semibold opacity-70">— {week}{match.state === "final" ? " · Final" : match.state === "live" ? " · Live" : ""}</span></p></div><div className="px-4 py-2">{[match.first, match.second].map((side, index) => <div key={`${index}-${side.name}`} className={index ? "flex items-center justify-between py-2" : "flex items-center justify-between border-b border-slate-200 py-2"}><span className={side.winner ? "text-sm font-black" : match.state === "final" && (match.first.winner || match.second.winner) ? "text-sm font-medium text-slate-500" : "text-sm font-semibold"}>{side.seed ? `${side.seed}. ` : ""}{side.name}</span><span className={`font-display text-lg ${side.winner ? "text-cvc-deep" : "text-slate-400"}`}>{scoreText(side, match.state)}</span></div>)}</div></section>;
 }
 
 function Round({ title, children }: { title: string; children: React.ReactNode }) { return <section><p className="mb-3 text-center font-display text-sm uppercase tracking-[0.1em] text-white/85">{title}</p><div className="space-y-4">{children}</div></section>; }
@@ -24,11 +31,7 @@ export function CvcPlayoffs() {
   const season = overview.data.season;
   const { regularWeeks, finalWeeks, seasonOver } = built;
   const franchiseById = new Map((overview.data.franchises as any[]).map(franchise => [franchise.id, franchise]));
-  const seedName = (seed: number) => { const entry = picture.seeds.find(s => s.seed === seed); return entry ? `${seed}. ${entry.name}` : `Seed ${seed}`; };
-  const wildCardWeek = `Week ${regularWeeks + 1}`;
-  const semifinalWeek = `Week ${regularWeeks + 2}`;
-  const championshipWeek = `Week ${regularWeeks + 3}`;
-
+  const bracket = buildPostseasonBracket(picture, overview.data.matchups ?? [], regularWeeks);
   return <section className="mx-auto max-w-6xl pb-10">
     <header className="px-1 pt-2">
       <h1 className="font-display text-4xl uppercase tracking-[0.03em] text-white sm:text-5xl">CVC {season.year} Playoffs</h1>
@@ -73,20 +76,37 @@ export function CvcPlayoffs() {
       <p className="mb-3 px-1 font-display text-lg uppercase tracking-[0.08em] text-white">{seasonOver ? "Bracket" : "Bracket if the season ended today"}</p>
       <div className="grid gap-4 lg:grid-cols-[1fr_auto_1fr_auto_1fr]">
         <Round title="Wild card">
-          <BracketGame title="Wild Card A" week={wildCardWeek} first={seedName(3)} second={seedName(6)} />
-          <BracketGame title="Wild Card B" week={wildCardWeek} first={seedName(4)} second={seedName(5)} />
+          <BracketGame title="Wild Card A" week={bracket.wildCardWeek} match={bracket.wildCardA} />
+          <BracketGame title="Wild Card B" week={bracket.wildCardWeek} match={bracket.wildCardB} />
         </Round>
         <Connector />
         <Round title="Semifinals">
-          <BracketGame title="Semifinal A" week={semifinalWeek} first={`${seedName(1)} (bye)`} second="Lowest remaining seed" />
-          <BracketGame title="Semifinal B" week={semifinalWeek} first={`${seedName(2)} (bye)`} second="Highest remaining seed" />
+          <BracketGame title="Semifinal A" week={bracket.semifinalWeek} match={bracket.semifinalA} />
+          <BracketGame title="Semifinal B" week={bracket.semifinalWeek} match={bracket.semifinalB} />
         </Round>
         <Connector />
         <Round title="Championship">
-          <BracketGame title="CVC Championship" week={championshipWeek} first="Semifinal A winner" second="Semifinal B winner" championship />
+          <BracketGame title="CVC Championship" week={bracket.championshipWeek} match={bracket.championship} championship />
         </Round>
       </div>
-      <p className="mt-3 px-1 text-xs text-white/60">Seeds {Array.from({ length: BYE_SEEDS }, (_, i) => i + 1).join(" and ")} rest in the Wild Card round. Semifinal pairings re-seed: the 1 seed plays the lowest surviving seed.</p>
+      <p className="mt-3 px-1 text-xs text-white/60">Seeds {Array.from({ length: BYE_SEEDS }, (_, i) => i + 1).join(" and ")} rest in the Wild Card round. Semifinal pairings re-seed: the 1 seed plays the lowest surviving seed. Semifinal losers are done.</p>
+      {bracket.champion ? <p className="mt-2 px-1 font-display text-xl uppercase tracking-[0.06em] text-[#efc650]">CVC Champion: {bracket.champion}</p> : null}
+    </section>
+
+    <section className="mt-8">
+      <p className="mb-1 px-1 font-display text-lg uppercase tracking-[0.08em] text-white">Toilet Bowl</p>
+      <p className="mb-3 px-1 text-xs text-white/60">The four teams that missed the playoffs. 7 plays 10 and 8 plays 9 in {bracket.wildCardWeek}; the winners meet in {bracket.semifinalWeek}. The winner does not pay for lunch at next year's draft.</p>
+      <div className="grid gap-4 lg:grid-cols-[1fr_auto_1fr]">
+        <Round title="Round 1">
+          <BracketGame title="Toilet Bowl A" week={bracket.wildCardWeek} match={bracket.toiletA} toilet />
+          <BracketGame title="Toilet Bowl B" week={bracket.wildCardWeek} match={bracket.toiletB} toilet />
+        </Round>
+        <Connector />
+        <Round title="Final">
+          <BracketGame title="Toilet Bowl Final" week={bracket.semifinalWeek} match={bracket.toiletFinal} toilet />
+        </Round>
+      </div>
+      {bracket.toiletWinner ? <p className="mt-2 px-1 font-display text-xl uppercase tracking-[0.06em] text-white">Free lunch: {bracket.toiletWinner}</p> : null}
     </section>
   </section>;
 }

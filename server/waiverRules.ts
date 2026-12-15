@@ -1,5 +1,6 @@
 import { matchupWinner } from "../shared/matchupTiebreak";
 import { withTiebreaks } from "./matchupTiebreak";
+import { isRegularSeasonWeek, regularSeasonWeekCount } from "../shared/regularSeason";
 import { supabase, unwrap } from "./supabase";
 
 /** CVC's actual season-long waiver rules (per commissioner, Sept 2026). */
@@ -29,7 +30,10 @@ export type FranchiseStanding = { franchiseId: string; wins: number; losses: num
  * computation as the overview procedure's standings logic, factored out so the waiver
  * resolution engine doesn't duplicate it. */
 export async function computeFranchiseStandings(seasonId: string): Promise<Map<string, FranchiseStanding>> {
-  const weeks = unwrap(await supabase.from("schedule_week").select("id").eq("season_id", seasonId)) ?? [];
+  const season = unwrap(await supabase.from("season").select("regular_season_weeks").eq("id", seasonId).maybeSingle());
+  const regularSeasonWeeks = regularSeasonWeekCount(season);
+  // Regular-season games only: a playoff result never moves a waiver priority.
+  const weeks = (unwrap(await supabase.from("schedule_week").select("id, week_number").eq("season_id", seasonId)) ?? []).filter(week => isRegularSeasonWeek(week.week_number, regularSeasonWeeks));
   const weekIds = weeks.map(week => week.id);
   const franchises = unwrap(await supabase.from("franchise").select("id").eq("is_active", true)) ?? [];
   const standings = new Map<string, FranchiseStanding>(franchises.map(franchise => [franchise.id, { franchiseId: franchise.id, wins: 0, losses: 0, pointsFor: 0 }]));

@@ -1,3 +1,4 @@
+import { isRegularSeasonWeek, regularSeasonWeekCount } from "@shared/regularSeason";
 import { computePlayoffPicture, type PlayoffPicture, type SeededTeam, type SeedingGame, type SeedingTeam } from "@shared/playoffSeeding";
 
 /** The playoff picture from the league overview query, built one way for the Playoffs
@@ -12,10 +13,11 @@ export function buildPlayoffPicture(data: any): OverviewPlayoffPicture | null {
     const [divisionWins, divisionLosses] = String(franchise.divisionRecord ?? "0–0").split(/[–-]/).map((value: string) => Number(value) || 0);
     return { id: franchise.id, name: franchise.name, division: franchise.division_name ?? "Unassigned", wins: Number(franchise.wins ?? 0), losses: Number(franchise.losses ?? 0), pointsFor: Number(franchise.pointsFor ?? 0), divisionWins, divisionLosses, displayOrder: Number(franchise.display_order ?? 0) };
   });
-  const finalMatchups = (data.matchups ?? []).filter((matchup: any) => matchup.result_state === "final");
+  const regularWeeks = regularSeasonWeekCount(data.season);
+  // Seeding is decided by regular-season games only; playoff results never reseed.
+  const finalMatchups = (data.matchups ?? []).filter((matchup: any) => matchup.result_state === "final" && isRegularSeasonWeek(Number(matchup.week?.week_number), regularWeeks));
   const games: SeedingGame[] = finalMatchups.map((matchup: any) => ({ homeId: matchup.home_franchise_id, awayId: matchup.away_franchise_id, homeScore: Number(matchup.home_score ?? 0), awayScore: Number(matchup.away_score ?? 0), tiebreakWinnerId: matchup.tiebreak_winner_franchise_id ?? null }));
   const picture = computePlayoffPicture(teams, games);
-  const regularWeeks = Number(data.season?.regular_season_weeks ?? 14);
   // A regular-season week counts as final only when every game in it is final.
   const weekNumbers = new Set<number>((data.matchups ?? []).map((m: any) => Number(m.week?.week_number)).filter((n: number) => Number.isFinite(n) && n <= regularWeeks));
   const finalWeeks = Array.from(weekNumbers).filter(week => (data.matchups ?? []).filter((m: any) => Number(m.week?.week_number) === week).every((m: any) => m.result_state === "final")).length;

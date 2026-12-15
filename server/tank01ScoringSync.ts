@@ -9,6 +9,7 @@ import { normalizePlayerName } from "@shared/playerNameMatch";
 import { applyKickerEventsToKicking, getKickerEventsForPlayer, parseEspnKickerEvents, type KickerPlayEvent } from "@shared/espnKickerEvents";
 import { applyDstTouchdownsToDefense, parseEspnDstTouchdowns } from "@shared/espnDstTouchdowns";
 import { listGamesForWeekForCron } from "./tank01ScheduleCache";
+import { isRegularSeasonWeek, regularSeasonWeekCount } from "../shared/regularSeason";
 import { persistWeeklyStats, refreshSeasonStatsCurrent, type WeeklyStatPlayer } from "./cvcPlayerWeeklyStats";
 
 export { normalizeTeam };
@@ -94,8 +95,8 @@ async function currentContext(forceWeekNumber?: number) {
   // neither `year` nor `status` can safely identify it once a future season row exists
   // (e.g. to hold next year's tradeable rookie picks). Falls back to the old highest-
   // year behavior only if no season is flagged yet.
-  const flagged = unwrap(await supabase.from("season").select("id, league_id, year").eq("is_current", true).limit(1).maybeSingle());
-  const season = flagged ?? unwrap(await supabase.from("season").select("id, league_id, year").order("year", { ascending: false }).limit(1).maybeSingle());
+  const flagged = unwrap(await supabase.from("season").select("id, league_id, year, regular_season_weeks").eq("is_current", true).limit(1).maybeSingle());
+  const season = flagged ?? unwrap(await supabase.from("season").select("id, league_id, year, regular_season_weeks").order("year", { ascending: false }).limit(1).maybeSingle());
   if (!season) throw new Error("No CVC season is available for Tank01 scoring synchronization.");
   const weeks = unwrap(await supabase.from("schedule_week").select("id, week_number, label, status").eq("season_id", season.id).order("week_number")) ?? [];
   const week = selectWeekForSync(weeks, forceWeekNumber);
@@ -388,8 +389,14 @@ export async function syncTank01Scores(now = new Date(), forceWeekNumber?: numbe
   unwrap(await supabase.from("schedule_week").update({ status: finalizing ? "final" : "live" }).eq("id", week.id).select("id").single());
   unwrap(await supabase.from("tank01_scoring_sync_state").upsert({ season_id: season.id, last_attempt_at: now.toISOString(), last_success_at: now.toISOString(), last_error: null, updated_at: now.toISOString() }, { onConflict: "season_id" }).select("id").single());
   if (finalizing) {
-    const isLastWeek = week.week_number === Math.max(...weeks.map(item => item.week_number));
-    await resolveSkinForWeek({ seasonId: season.id, weekNumber: week.week_number, isLastWeek, matchups, franchiseTotals, snapshots, statLines, rules, force: forceWeekNumber !== undefined });
+    // Skins run through the regular season only; the last regular-season week is the
+    // one whose tie goes to the top-starter tiebreak. Playoff and toilet bowl weeks
+    // (past regular_season_weeks) finalize scores but award no skin.
+    const regularSeasonWeeks = regularSeasonWeekCount(season);
+    if (isRegularSeasonWeek(week.week_number, regularSeasonWeeks)) {
+      const isLastWeek = week.week_number === regularSeasonWeeks;
+      await resolveSkinForWeek({ seasonId: season.id, weekNumber: week.week_number, isLastWeek, matchups, franchiseTotals, snapshots, statLines, rules, force: forceWeekNumber !== undefined });
+    }
     const ELIGIBLE_STAT_POSITIONS = ["QB", "RB", "WR", "TE", "K", "DST"];
     let fullPlayerPoolQuery = supabase.from("player").select("id, display_name, position, nfl_team").neq("provider", "placeholder").in("position", ELIGIBLE_STAT_POSITIONS);
     const mostRecentPlayerSync = unwrap(await supabase.from("player").select("last_seen_at").not("last_seen_at", "is", null).order("last_seen_at", { ascending: false }).limit(1).maybeSingle());
