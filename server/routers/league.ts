@@ -5,7 +5,6 @@ import { getFantasyProsDataAdapter, getNFLDataAdapter, Tank01NFLDataAdapter } fr
 import { getCvcPlayerCareerStats, parseCvcGameLog, toCvcSeasonStatsShape } from "../playerCareerStats";
 import { readSeasonStatsFromWeekly, readSeasonStatsCurrent } from "../cvcPlayerWeeklyStats";
 import { headToHeadDelta, calculateStreak } from "../cvcStandings";
-import { matchupWinner } from "@shared/matchupTiebreak";
 import { withTiebreaks } from "../matchupTiebreak";
 import { fantasyProsCacheStatus, getFantasyProsActivePlayerIds, getFantasyProsRookiePlayerIds } from "../fantasyProsCache";
 import { getFantasyProsInjuries, getFantasyProsNews, getFantasyProsProjections, getFantasyProsRanks, matchPlayerNameFromTitle } from "../fantasyProsNews";
