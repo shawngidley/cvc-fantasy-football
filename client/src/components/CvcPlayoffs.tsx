@@ -38,40 +38,6 @@ export function CvcPlayoffs() {
       <p className="mt-1 text-sm text-white/70">{PLAYOFF_TEAMS}-team postseason · division winners get the byes · regular season ends after Week {regularWeeks}</p>
     </header>
 
-    <section className="mt-6 overflow-hidden rounded-xl border border-[#2d5c3c] bg-white shadow-[0_8px_24px_rgba(0,0,0,0.18)]">
-      <div className="h-1 bg-[#dcae37]"/>
-      <div className="flex flex-wrap items-center justify-between gap-2 bg-[#123040] px-5 py-3 text-white">
-        <p className="font-display text-lg uppercase tracking-[0.08em]">{seasonOver ? "Final seeding" : "Playoff picture · if the season ended today"}</p>
-        <p className="text-xs text-white/70">Through {finalWeeks} of {regularWeeks} weeks</p>
-      </div>
-      <ol className="divide-y divide-slate-200">{picture.seeds.map(entry => {
-        const franchise = franchiseById.get(entry.id);
-        const cutLine = entry.seed === PLAYOFF_TEAMS;
-        const out = entry.status === "out";
-        return <li key={entry.id} className={`px-4 py-3 sm:px-5 ${cutLine ? "border-b-4 border-b-[#dcae37]" : ""} ${out ? "bg-slate-50 text-slate-500" : "bg-white text-cvc-deep"}`}>
-          <div className="flex items-center gap-3">
-            <span className={`w-7 shrink-0 text-center font-display text-2xl leading-none ${out ? "text-slate-400" : "text-cvc-deep"}`}>{entry.seed}</span>
-            <TeamLogo name={entry.name} abbreviation={franchise?.abbreviation} logoUrl={franchise?.logo_url} size="sm" className="shrink-0 border-slate-200"/>
-            <div className="min-w-0 flex-1">
-              <p className="truncate font-semibold leading-tight">{entry.name}</p>
-              <p className="truncate text-[11px] text-slate-500">{entry.division}{entry.divisionWinner ? " · division winner" : ""}</p>
-            </div>
-            <span className={`shrink-0 whitespace-nowrap rounded-full px-2.5 py-1 text-[10px] font-black uppercase tracking-[0.1em] ${statusTone(entry)}`}>{statusLabel(entry)}</span>
-          </div>
-          <div className="mt-2 flex flex-wrap items-baseline gap-x-4 gap-y-1 pl-10 text-xs sm:pl-[52px]">
-            <span className="whitespace-nowrap"><span className="text-slate-500">Record</span> <b className="font-display text-base">{entry.wins}–{entry.losses}</b></span>
-            <span className="whitespace-nowrap"><span className="text-slate-500">Div</span> <b>{entry.divisionWins}–{entry.divisionLosses}</b></span>
-            <span className="whitespace-nowrap"><span className="text-slate-500">PF</span> <b>{entry.pointsFor.toFixed(2)}</b></span>
-          </div>
-          {entry.tiebreak ? <p className="mt-1 pl-10 text-[11px] leading-4 text-amber-800 sm:pl-[52px]">Tiebreak: {entry.tiebreak}</p> : null}
-        </li>;
-      })}</ol>
-      {picture.notes.length ? <div className="border-t border-amber-200 bg-amber-50 px-5 py-3 text-xs text-amber-900">{picture.notes.map(note => <p key={note}>{note}</p>)}</div> : null}
-      <div className="border-t border-slate-200 bg-slate-50 px-5 py-3 text-xs leading-5 text-slate-600">
-        <b className="text-cvc-deep">Tiebreakers, NFL style, division first.</b> Same division: head-to-head, then division record, then points scored. Different divisions: head-to-head, then points scored. With three or more teams tied, head-to-head only counts if one team beat (or lost to) all the others; whenever a step separates the group, the survivors start over at step one. A wild-card tie with two teams from one division is settled inside that division first.
-      </div>
-    </section>
-
     <section className="mt-6">
       <p className="mb-3 px-1 font-display text-lg uppercase tracking-[0.08em] text-white">{seasonOver ? "Bracket" : "Bracket if the season ended today"}</p>
       <div className="grid gap-4 lg:grid-cols-[1fr_auto_1fr_auto_1fr]">
@@ -108,5 +74,39 @@ export function CvcPlayoffs() {
       </div>
       {bracket.toiletWinner ? <p className="mt-2 px-1 font-display text-xl uppercase tracking-[0.06em] text-white">Free lunch: {bracket.toiletWinner}</p> : null}
     </section>
+    <section className="mt-8 overflow-hidden rounded-xl border border-[#2d5c3c] bg-white shadow-[0_8px_24px_rgba(0,0,0,0.18)]">
+      <div className="h-1 bg-[#dcae37]"/>
+      <div className="flex flex-wrap items-center justify-between gap-2 bg-[#123040] px-5 py-3 text-white">
+        <p className="font-display text-lg uppercase tracking-[0.08em]">{seasonOver ? "Final seeding" : "Playoff picture · if the season ended today"}</p>
+        <p className="text-xs text-white/70">Through {finalWeeks} of {regularWeeks} weeks</p>
+      </div>
+      <ol className="divide-y divide-slate-200">{picture.seeds.map(entry => {
+        const franchise = franchiseById.get(entry.id);
+        const cutLine = entry.seed === PLAYOFF_TEAMS;
+        const out = entry.status === "out";
+        return <li key={entry.id} className={`px-4 py-3 sm:px-5 ${cutLine ? "border-b-4 border-b-[#dcae37]" : ""} ${out ? "bg-slate-50 text-slate-500" : "bg-white text-cvc-deep"}`}>
+          <div className="flex items-center gap-3">
+            <span className={`w-7 shrink-0 text-center font-display text-2xl leading-none ${out ? "text-slate-400" : "text-cvc-deep"}`}>{entry.seed}</span>
+            <TeamLogo name={entry.name} abbreviation={franchise?.abbreviation} logoUrl={franchise?.logo_url} size="sm" className="shrink-0 border-slate-200"/>
+            <div className="min-w-0 flex-1">
+              <p className="truncate font-semibold leading-tight">{entry.name}</p>
+              <p className="truncate text-[11px] text-slate-500">{entry.division}{entry.divisionWinner ? " · division winner" : ""}</p>
+            </div>
+            <span className={`shrink-0 whitespace-nowrap rounded-full px-2.5 py-1 text-[10px] font-black uppercase tracking-[0.1em] ${statusTone(entry)}`}>{statusLabel(entry)}</span>
+          </div>
+          <div className="mt-2 flex flex-wrap items-baseline gap-x-4 gap-y-1 pl-10 text-xs sm:pl-[52px]">
+            <span className="whitespace-nowrap"><span className="text-slate-500">Record</span> <b className="font-display text-base">{entry.wins}–{entry.losses}</b></span>
+            <span className="whitespace-nowrap"><span className="text-slate-500">Div</span> <b>{entry.divisionWins}–{entry.divisionLosses}</b></span>
+            <span className="whitespace-nowrap"><span className="text-slate-500">PF</span> <b>{entry.pointsFor.toFixed(2)}</b></span>
+          </div>
+          {entry.tiebreak ? <p className="mt-1 pl-10 text-[11px] leading-4 text-amber-800 sm:pl-[52px]">Tiebreak: {entry.tiebreak}</p> : null}
+        </li>;
+      })}</ol>
+      {picture.notes.length ? <div className="border-t border-amber-200 bg-amber-50 px-5 py-3 text-xs text-amber-900">{picture.notes.map(note => <p key={note}>{note}</p>)}</div> : null}
+      <div className="border-t border-slate-200 bg-slate-50 px-5 py-3 text-xs leading-5 text-slate-600">
+        <b className="text-cvc-deep">Tiebreakers, NFL style, division first.</b> Same division: head-to-head, then division record, then points scored. Different divisions: head-to-head, then points scored. With three or more teams tied, head-to-head only counts if one team beat (or lost to) all the others; whenever a step separates the group, the survivors start over at step one. A wild-card tie with two teams from one division is settled inside that division first.
+      </div>
+    </section>
+
   </section>;
 }
